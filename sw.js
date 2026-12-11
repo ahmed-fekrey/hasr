@@ -1,4 +1,4 @@
-const CACHE = 'hasr-20261211222946';
+const CACHE = 'hasr-20261211224156';
 const ASSETS = [
     './',
     './index.html',
