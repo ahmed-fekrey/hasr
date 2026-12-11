@@ -1,9 +1,9 @@
-const CACHE = 'hasr-20261211231606';
+const CACHE = 'hasr-20261211231612';
 const ASSETS = [
     './',
     './index.html',
-    './app.js?v=20261211231606',
-    './app.css?v=20261211231606',
+    './app.js?v=20261211231612',
+    './app.css?v=20261211231612',
     './manifest.json',
     './manifest.webmanifest',
     './icons/icon-192.png',
