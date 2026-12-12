@@ -1,0 +1,796 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Callout, Caption, Closing, CopyButton, FileButton, FileCard, Header, Link, NavLink, Route, Routes, useLocalState } from './kit';
+
+type RoomType = 'غرفة' | 'ريسبشن' | 'مطبخ' | 'حمام' | 'طرقة' | 'بلكونة';
+const TYPES: RoomType[] = ['غرفة', 'ريسبشن', 'مطبخ', 'حمام', 'طرقة', 'بلكونة'];
+const WET: RoomType[] = ['مطبخ', 'حمام'];
+
+type Room = { id: string; name: string; type: RoomType; l: string; w: string; open: string };
+type Settings = {
+    h: string; thick: string; brickLen: string; shared: string; bl: string; bw: string; bh: string;
+    joint: string; waste: string; coats: string; puttyCoats: string; primerFaces: string; cover: string; ceiling: boolean; wetH: string;
+    wBrick: string; wMortar: string; wPlaster: string; wPaint: string; wPutty: string; wPrimer: string; wFloor: string; wWall: string;
+};
+type Prices = { brick: string; mortar: string; plaster: string; ceiling: string; paint: string; putty: string; primer: string; floor: string; wall: string };
+
+type SheetRow = {
+    key: string; name: string; unit: string; qty: string; wastePct: number;
+    f1: string; f2: string; priceLabel: string; price: string; cost: number;
+};
+type SheetItem = {
+    key: string; name: string; unit?: string; qty?: string; price?: string; cost: number;
+    f1?: string; f2?: string; priceLabel?: string; children?: SheetRow[];
+    groupTotal?: number; groupIncomplete?: boolean; sumLine?: string; priceKey?: string; baseNote?: string;
+    hidePrice?: boolean; ownQty?: string; ownWastePct?: number;
+};
+type Store = { v: number; rooms: Room[]; s: Settings; p: Prices };
+
+const DEFAULT_SETTINGS: Settings = {
+    h: '3.00', thick: '0.12', brickLen: '', shared: '0', bl: '25', bw: '12', bh: '6', joint: '1.0',
+    waste: '5', coats: '2', puttyCoats: '2', primerFaces: '1', cover: '10', ceiling: true, wetH: '2.10',
+    wBrick: '5', wMortar: '5', wPlaster: '5', wPaint: '5', wPutty: '5', wPrimer: '5', wFloor: '5', wWall: '5',
+};
+const DEFAULT_PRICES: Prices = { brick: '', mortar: '', plaster: '', ceiling: '', paint: '', putty: '', primer: '', floor: '', wall: '' };
+
+/* old save codes only had one waste value for the tiles; carry it into the new per-item fields */
+function normSettings(raw: any): Settings {
+    const s = Object.assign({}, DEFAULT_SETTINGS, raw || {}) as Settings;
+    if (raw && raw.wFloor === undefined) s.wFloor = String(raw.waste !== undefined ? raw.waste : DEFAULT_SETTINGS.wFloor);
+    if (raw && raw.wWall === undefined) s.wWall = String(raw.waste !== undefined ? raw.waste : DEFAULT_SETTINGS.wWall);
+    if (raw && raw.puttyCoats === undefined) s.puttyCoats = DEFAULT_SETTINGS.puttyCoats;
+    if (raw && raw.primerFaces === undefined) s.primerFaces = DEFAULT_SETTINGS.primerFaces;
+    if (raw && raw.shared === undefined) s.shared = DEFAULT_SETTINGS.shared;
+    return s;
+}
+
+const OPEN_BY_TYPE: Record<RoomType, string> = {
+    'غرفة': '3.33', 'ريسبشن': '3.33', 'مطبخ': '3.33', 'حمام': '1.89', 'طرقة': '1.89', 'بلكونة': '0',
+};
+
+let seq = 0;
+const newId = () => `r${Date.now().toString(36)}${(seq++).toString(36)}`;
+function room(name: string, type: RoomType, l: string, w: string): Room {
+    return { id: newId(), name, type, l, w, open: OPEN_BY_TYPE[type] };
+}
+const DEFAULT_ROOMS: Room[] = [
+    room('ريسبشن', 'ريسبشن', '5.00', '4.00'),
+    room('غرفة نوم ١', 'غرفة', '4.00', '3.50'),
+    room('غرفة نوم ٢', 'غرفة', '3.50', '3.20'),
+    room('مطبخ', 'مطبخ', '3.00', '2.40'),
+    room('حمام', 'حمام', '2.40', '1.80'),
+    room('طرقة', 'طرقة', '4.00', '1.20'),
+];
+const INITIAL: Store = { v: 3, rooms: DEFAULT_ROOMS, s: DEFAULT_SETTINGS, p: DEFAULT_PRICES };
+
+/* ---------- numbers ---------- */
+function norm(input: string): string {
+    let s = String(input || '');
+    const arabic = '٠١٢٣٤٥٦٧٨٩';
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    s = s.replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)));
+    s = s.replace(/[۰-۹]/g, (d) => String(persian.indexOf(d)));
+    s = s.replace(/٫/g, '.');
+    s = s.replace(/[,\u066C]/g, () => (s.indexOf('.') === -1 ? '.' : ''));
+    s = s.replace(/[^\d.]/g, '');
+    const firstDot = s.indexOf('.');
+    if (firstDot !== -1) s = s.slice(0, firstDot + 1) + s.slice(firstDot + 1).replace(/\./g, '');
+    return s;
+}
+const num = (v: string): number => {
+    const x = parseFloat(norm(v));
+    return isFinite(x) ? x : 0;
+};
+const fmt = (n: number, d = 2): string =>
+    isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '0.00';
+const raw = (n: number, d = 2): string => (isFinite(n) ? n.toFixed(d) : '0');
+const money = (n: number): string => (isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '0');
+const NB = '\u00A0';
+const L = (v: string) => '\u2066' + v + '\u2069';
+const m1 = (n: number, d = 2) => fmt(n, d) + NB + 'م';
+const m2 = (n: number, d = 2) => fmt(n, d) + NB + 'م²';
+const m3 = (n: number, d = 2) => fmt(n, d) + NB + 'م³';
+
+
+/* ---------- save / restore without storage ---------- */
+const b64u = {
+    enc(bytes: Uint8Array): string {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, Array.prototype.slice.call(bytes, i, i + 0x8000) as number[]);
+        }
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    },
+    dec(str: string): Uint8Array {
+        const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+    },
+};
+
+async function packState(store: Store): Promise<string> {
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 3, rooms: store.rooms, s: store.s, p: store.p }));
+    const CS = (window as any).CompressionStream;
+    if (typeof CS === 'function') {
+        try {
+            const stream = new Blob([bytes as any]).stream().pipeThrough(new CS('deflate-raw'));
+            const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+            return 'k1' + b64u.enc(buf);
+        } catch (e) { /* fall back to plain */ }
+    }
+    return 'k0' + b64u.enc(bytes);
+}
+
+async function unpackState(code: string): Promise<Store | null> {
+    const c = String(code || '').replace(/\s+/g, '');
+    const m = /^k([01])([A-Za-z0-9\-_]+)$/.exec(c);
+    if (!m) return null;
+    let bytes: Uint8Array;
+    try { bytes = b64u.dec(m[2]); } catch (e) { return null; }
+    if (m[1] === '1') {
+        const DS = (window as any).DecompressionStream;
+        if (typeof DS !== 'function') return null;
+        try {
+            const stream = new Blob([bytes as any]).stream().pipeThrough(new DS('deflate-raw'));
+            bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        } catch (e) { return null; }
+    }
+    try {
+        const obj = JSON.parse(new TextDecoder().decode(bytes));
+        if (!obj || !Array.isArray(obj.rooms) || !obj.s || !obj.p) return null;
+        return { v: 3, rooms: obj.rooms as Room[], s: normSettings(obj.s), p: Object.assign({}, DEFAULT_PRICES, obj.p || {}) as Prices };
+    } catch (e) { return null; }
+}
+
+/* ---------- the maths ---------- */
+type Derived = { area: number; per: number; gross: number; open: number; net: number; wet: boolean; floorTile: number; wallTile: number; wallTileNet: number };
+
+function derive(r: Room, s: Settings): Derived {
+    const L = num(r.l), W = num(r.w), H = num(s.h);
+    const area = L * W;
+    const per = 2 * (L + W);
+    const gross = per * H;
+    const open = Math.min(num(r.open), gross);
+    const net = Math.max(0, gross - open);
+    const wet = WET.indexOf(r.type) !== -1;
+    const wallNet = wet ? Math.max(0, per * num(s.wetH) - open) : 0;
+    return { area, per, gross, open, net, wet, floorTile: area, wallTile: wallNet, wallTileNet: wallNet };
+}
+
+type Totals = {
+    area: number; per: number; gross: number; open: number; net: number; ceil: number; plaster: number;
+    coats: number; puttyCoats: number; primerFaces: number; cover: number; liters: number;
+    brickLen: number; brickLenAuto: boolean; sharedDeduct: number; brickVol: number; bricksBase: number; bricks: number;
+    module: number; brickUnit: number; modL: number; modW: number; modH: number;
+    mortarBase: number; mortar: number;
+    plasterQ: number; plasterWallQ: number; ceilQ: number; paintBase: number; paintQ: number;
+    puttyBase: number; puttyQ: number; primerBase: number; primerQ: number;
+    floorBase: number; floorQ: number; wallBase: number; wallQ: number;
+    w: { brick: number; mortar: number; plaster: number; paint: number; putty: number; primer: number; floor: number; wall: number };
+    perRoom: { room: Room; d: Derived }[];
+};
+
+function totals(rooms: Room[], s: Settings): Totals {
+    const perRoom = rooms.map((r) => ({ room: r, d: derive(r, s) }));
+    const sum = (f: (d: Derived) => number) => perRoom.reduce((a, x) => a + f(x.d), 0);
+    const area = sum((d) => d.area);
+    const per = sum((d) => d.per);
+    const net = sum((d) => d.net);
+    const ceil = s.ceiling ? area : 0;
+    const plaster = net + ceil;
+    const coats = Math.max(1, Math.round(num(s.coats)) || 1);
+    const puttyCoats = Math.max(1, Math.round(num(s.puttyCoats)) || 1);
+    const primerFaces = Math.max(1, Math.round(num(s.primerFaces)) || 1);
+    const cover = num(s.cover) || 10;
+    const autoLen = Math.max(0, per - num(s.shared));
+    const typed = num(s.brickLen);
+    const sharedDeduct = num(s.shared);
+    const brickLen = typed > 0 ? typed : autoLen;
+    const brickVol = brickLen * num(s.h) * num(s.thick);
+    const bl = num(s.bl) / 100, bw = num(s.bw) / 100, bh = num(s.bh) / 100, j = num(s.joint) / 100;
+    const module = (bl + j) * (bw + j) * (bh + j);
+    const brickUnit = bl * bw * bh;
+    const bricksBase = module > 0 ? brickVol / module : 0;
+    const mortarBase = Math.max(0, brickVol - bricksBase * brickUnit);
+    const w = {
+        brick: num(s.wBrick), mortar: num(s.wMortar), plaster: num(s.wPlaster), paint: num(s.wPaint),
+        putty: num(s.wPutty), primer: num(s.wPrimer), floor: num(s.wFloor), wall: num(s.wWall),
+    };
+    const withW = (v: number, pct: number) => v * (1 + Math.max(0, pct) / 100);
+    const plasterQ = withW(plaster, w.plaster);
+    /* الدهانات كلها بتتحسب على نفس مساحة المحارة اللي في الشيت */
+    const paintBase = plasterQ * coats;
+    const puttyBase = plasterQ * puttyCoats;
+    const primerBase = plasterQ * primerFaces;
+    const wallNet = sum((d) => d.wallTile);
+    return {
+        area, per, gross: sum((d) => d.gross), open: sum((d) => d.open), net, ceil, plaster,
+        coats, puttyCoats, primerFaces, cover, liters: paintBase / cover,
+        brickLen, brickLenAuto: typed <= 0, sharedDeduct, brickVol, bricksBase, bricks: withW(bricksBase, w.brick),
+        module, brickUnit, modL: bl + j, modW: bw + j, modH: bh + j,
+        mortarBase, mortar: withW(mortarBase, w.mortar),
+        plasterQ, plasterWallQ: withW(net, w.plaster), ceilQ: withW(ceil, w.plaster),
+        paintBase, paintQ: paintBase,
+        puttyBase, puttyQ: withW(puttyBase, w.putty),
+        primerBase, primerQ: withW(primerBase, w.primer),
+        floorBase: area, floorQ: withW(area, w.floor),
+        wallBase: wallNet, wallQ: withW(wallNet, w.wall),
+        w, perRoom,
+    };
+}
+
+/* ---------- chevron ---------- */
+function Chev({ open }: { open?: boolean }) {
+    return (
+        <svg className={'tk-chev' + (open ? ' is-open' : '')} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+            <path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+    );
+}
+
+/* ---------- inputs ---------- */
+function Num({ label, value, onChange, unit, placeholder, inline }: {
+    label: string; value: string; onChange: (v: string) => void; unit?: string; placeholder?: string; inline?: boolean;
+}) {
+    return (
+        <label className={inline ? 'tk-inline' : 'tk-field'}>
+            <span className="tk-field-label">{unit ? label + ' (' + unit + ')' : label}</span>
+            <span className="tk-input-wrap">
+                <input
+                    className="tk-input"
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    placeholder={placeholder || '0'}
+                    aria-label={label}
+                />
+            </span>
+        </label>
+    );
+}
+
+
+/* ---------- install prompt (Android Chrome) ---------- */
+function useInstallPrompt() {
+    const [evt, setEvt] = useState<any>(null);
+    const [installed, setInstalled] = useState(false);
+    useEffect(() => {
+        const onPrompt = (e: any) => {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            setEvt(e);
+        };
+        const onInstalled = () => {
+            setInstalled(true);
+            setEvt(null);
+        };
+        window.addEventListener('beforeinstallprompt', onPrompt as any);
+        window.addEventListener('appinstalled', onInstalled);
+        try {
+            if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true);
+        } catch (e) {
+            /* ignore */
+        }
+        return () => {
+            window.removeEventListener('beforeinstallprompt', onPrompt as any);
+            window.removeEventListener('appinstalled', onInstalled);
+        };
+    }, []);
+    const install = async () => {
+        try {
+            const gc = (window as any).goatcounter;
+            if (gc && typeof gc.count === 'function') {
+                gc.count({ path: 'install-tapped', title: 'Install tapped', event: true });
+            }
+        } catch (e) {
+            /* analytics must never break the app */
+        }
+        if (!evt || typeof evt.prompt !== 'function') return;
+        try {
+            await evt.prompt();
+        } catch (e) {
+            /* ignore */
+        }
+        setEvt(null);
+    };
+    return { canInstall: !!evt && !installed, install };
+}
+
+/* ---------- page ---------- */
+export function App() {
+    const [stored, setStored, saved] = useLocalState<Store>('takeoff.v2', INITIAL);
+    const [local, setLocal] = useState<Store>(INITIAL);
+    const touched = useRef(false);
+    const [openRoom, setOpenRoom] = useState<string | null>(null);
+    const [openItem, setOpenItem] = useState<string | null>(null);
+    const [code, setCode] = useState('');
+    const [paste, setPaste] = useState('');
+    const [saveMsg, setSaveMsg] = useState('');
+    const [note, setNote] = useState('');
+    const { canInstall, install } = useInstallPrompt();
+
+    useEffect(() => {
+        if (!saved.ready || touched.current) return;
+        if (stored && Array.isArray(stored.rooms) && stored.rooms.length > 0) setLocal(Object.assign({}, INITIAL, stored));
+    }, [saved.ready, stored]);
+
+    const store = local;
+    const rooms = store && Array.isArray(store.rooms) ? store.rooms : DEFAULT_ROOMS;
+    const s: Settings = normSettings(store && store.s);
+    const p: Prices = Object.assign({}, DEFAULT_PRICES, (store && store.p) || {});
+
+    const patch = (next: Partial<Store>) => {
+        touched.current = true;
+        const merged = Object.assign({}, store, { v: 3 }, next);
+        setLocal(merged);
+        setStored(merged);
+    };
+    const setS = (key: keyof Settings, value: string | boolean) => patch({ s: Object.assign({}, s, { [key]: value }) as Settings });
+    const setP = (key: keyof Prices, value: string) => patch({ p: Object.assign({}, p, { [key]: value }) as Prices });
+    const setRoom = (id: string, key: keyof Room, value: string) =>
+        patch({ rooms: rooms.map((r) => (r.id === id ? (Object.assign({}, r, { [key]: value }) as Room) : r)) });
+
+    const makeCode = async () => {
+        setSaveMsg('');
+        try {
+            setCode(await packState({ v: 3, rooms, s, p }));
+        } catch (e) {
+            setSaveMsg('مقدرتش أعمل الكود. جرب تاني.');
+        }
+    };
+    const restore = async () => {
+        const st = await unpackState(paste);
+        if (!st) {
+            setSaveMsg('الكود مش مظبوط. اتأكد إنك نسخته كله من غير ما ينقص حرف.');
+            return;
+        }
+        patch({ rooms: st.rooms, s: st.s, p: st.p });
+        setPaste('');
+        setCode('');
+        setSaveMsg('تم الاسترجاع، كل الأرقام رجعت زي ما كانت.');
+    };
+
+    const t = useMemo(() => totals(rooms, s), [rooms, s]);
+    /* الكميات بتتقري لأقرب منزلتين، والتكلفة بتتحسب من نفس الرقم اللي على الشاشة */
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    /* each line is rounded to the pound so the column adds up to the total exactly */
+    const cost = {
+        brick: Math.round((t.bricks / 1000) * num(p.brick)),
+        plaster: Math.round(r2(t.plasterWallQ) * num(p.plaster)),
+        ceiling: Math.round(r2(t.ceilQ) * num(p.ceiling)),
+        paint: Math.round(r2(t.plasterQ) * num(p.paint)),
+        floor: Math.round(r2(t.floorQ) * num(p.floor)),
+        wall: Math.round(r2(t.wallQ) * num(p.wall)),
+    };
+    const grand = cost.brick + cost.plaster + cost.ceiling + cost.paint + cost.floor + cost.wall;
+    const lenNote = t.brickLenAuto
+        ? (t.sharedDeduct > 0 ? 'مجموع محيط الأوض ' + m1(t.per) + ' − خصم المشترك ' + m1(t.sharedDeduct) + ' =' : 'مجموع محيط الأوض كامل')
+        : 'الطول اللي انت كتبته';
+    const pct = (v: number) => raw(v, 0) + '%';
+
+    const items: SheetItem[] = [
+        {
+            key: 'brick', name: 'مباني الطوب', unit: 'طوبة', qty: raw(t.bricks, 0),
+            f1: `${lenNote} ${L(m1(t.brickLen) + ' × ' + m1(num(s.h)) + ' × ' + fmt(num(s.thick), 2) + NB + 'م')} = ${m3(t.brickVol)} مباني`,
+            f2: `${m3(t.brickVol)} ÷ ${L('(' + raw(t.modL) + ' × ' + raw(t.modW) + ' × ' + raw(t.modH) + ')')} م للطوبة = ${raw(t.bricksBase, 0) + NB + 'طوبة'}، + هالك ${L(pct(t.w.brick))} = ${raw(t.bricks, 0) + NB + 'طوبة'}`,
+            priceLabel: 'سعر الألف طوبة', price: p.brick, cost: cost.brick,
+        },
+        {
+            key: 'plaster', name: 'المحارة', unit: 'م²', qty: raw(t.plasterWallQ),
+            f1: `حوائط صافي ${m2(t.net)} ${L('(' + fmt(t.gross) + ' − ' + fmt(t.open) + ')')}`,
+            f2: `+ هالك ${L(pct(t.w.plaster))} = ${m2(t.plasterWallQ)}`,
+            priceLabel: 'سعر المتر المسطح', price: p.plaster, cost: cost.plaster,
+        },
+        {
+            key: 'ceiling', name: 'محارة السقف (الكومازيت)', unit: 'م²', qty: raw(t.ceilQ),
+            f1: `مساحة الأسقف ${m2(t.ceil)}`,
+            f2: `+ هالك ${L(pct(t.w.plaster))} = ${m2(t.ceilQ)}`,
+            priceLabel: 'سعر المتر المسطح', price: p.ceiling, cost: cost.ceiling,
+        },
+        {
+            key: 'paint', name: 'النقاشة', unit: 'م²', qty: raw(r2(t.plasterWallQ) + r2(t.ceilQ)),
+            f1: `الكمية = المحارة ${m2(t.plasterWallQ)} + محارة السقف ${m2(t.ceilQ)} = ${m2(r2(t.plasterWallQ) + r2(t.ceilQ))}`,
+            f2: '', priceLabel: 'سعر المتر', price: p.paint, cost: cost.paint,
+        },
+        {
+            key: 'floor', name: 'بلاط الأرضيات', unit: 'م²', qty: raw(t.floorQ),
+            f1: `${m2(t.floorBase)} مساحة + هالك ${L(pct(t.w.floor))} = ${m2(t.floorQ)}`,
+            f2: '', priceLabel: 'سعر المتر المسطح', price: p.floor, cost: cost.floor,
+        },
+        {
+            key: 'wall', name: 'بلاط الحوائط', unit: 'م²', qty: raw(t.wallQ),
+            f1: `حوائط المطبخ والحمام حتى ${m1(num(s.wetH))} − الفتحات = ${m2(t.wallBase)}`,
+            f2: `+ هالك ${L(pct(t.w.wall))} = ${m2(t.wallQ)}`,
+            priceLabel: 'سعر المتر المسطح', price: p.wall, cost: cost.wall,
+        },
+    ];
+
+    const exportText = useMemo(() => {
+        const lines: string[] = [];
+        const row = (cells: string[]) => lines.push(cells.join('\t'));
+        row(['حصر كميات التشطيبات — شيت كميات']);
+        row(['ارتفاع السقف (م)', raw(num(s.h))]);
+        row(['سمك الحائط (م)', raw(num(s.thick))]);
+        row(['خصم الحوائط المشتركة (م)', raw(t.sharedDeduct)]);
+        row(['طول الحوائط للمباني (م)', raw(t.brickLen) + (t.brickLenAuto ? ' (تلقائي)' : '')]);
+        row(['طول الطوبة (سم)', raw(num(s.bl), 0)]);
+        row(['سمك الطوبة (سم)', raw(num(s.bw), 0)]);
+        row(['ارتفاع الطوبة (سم)', raw(num(s.bh), 0)]);
+        row(['سمك المونة (سم)', raw(num(s.joint), 1)]);
+        row(['محارة السقف', s.ceiling ? 'محسوبة' : 'غير محسوبة']);
+        row(['ارتفاع بلاط الحوائط (م)', raw(num(s.wetH))]);
+        row(['هالك المباني', raw(t.w.brick, 0) + '%']);
+        row(['هالك المونة', raw(t.w.mortar, 0) + '%']);
+        row(['هالك المحارة', raw(t.w.plaster, 0) + '%']);
+        row(['هالك بلاط الأرضيات', raw(t.w.floor, 0) + '%']);
+        row(['هالك بلاط الحوائط', raw(t.w.wall, 0) + '%']);
+        row([]);
+        row(['البند', 'الوحدة', 'الكمية', 'الهالك', 'المعادلة', 'سعر الوحدة', 'التكلفة']);
+        const wpct: Record<string, number> = {
+            brick: t.w.brick, plaster: t.w.plaster, ceiling: t.w.plaster, floor: t.w.floor, wall: t.w.wall,
+        };
+        items.forEach((it) => {
+            row([
+                it.name, it.unit || '', it.qty || '', raw(wpct[it.key] || 0, 0) + '%',
+                (it.f1 || '') + (it.f2 ? ' — ' + it.f2 : ''), raw(num(it.price), 0), raw(it.cost, 0),
+            ]);
+        });
+        row(['الإجمالي', '', '', '', '', '', raw(grand, 0)]);
+        row([]);
+        row(['الأوضة', 'النوع', 'الطول (م)', 'العرض (م)', 'المساحة (م²)', 'المحيط (م)', 'الفتحات (م²)', 'محارة الحوائط (م²)', 'بلاط أرضية (م²)', 'بلاط حوائط (م²)']);
+        t.perRoom.forEach(({ room: r, d }) => row([
+            r.name, r.type, raw(num(r.l)), raw(num(r.w)), raw(d.area), raw(d.per), raw(d.open), raw(d.net), raw(d.floorTile), raw(d.wallTile),
+        ]));
+        return lines.join('\n');
+    }, [t, s, p, grand, items]);
+
+    const roomsPanel = (
+        <div className="tk-panel">
+            <div className="tk-list">
+                {t.perRoom.map(({ room: r, d }, i) => {
+                    const open = openRoom === r.id;
+                    return (
+                        <div className={'tk-row' + (open ? ' is-open' : '')} key={r.id}>
+                            <button
+                                type="button"
+                                className="tk-row-head"
+                                aria-expanded={open}
+                                onClick={() => setOpenRoom(open ? null : r.id)}
+                            >
+                                <span className="tk-row-num">{i + 1}</span>
+                                <span className="tk-row-name">{r.name || 'أوضة'}</span>
+                                <span className="tk-row-meta">
+                                    <b>{fmt(d.area)}</b> م²<span className="tk-dot">·</span><b>{fmt(d.per)}</b> م
+                                </span>
+                                <Chev open={open} />
+                            </button>
+                            {open ? (
+                                <div className="tk-row-body">
+                                    <div className="tk-types" role="group" aria-label="نوع الأوضة">
+                                        {TYPES.map((tp) => (
+                                            <button
+                                                key={tp}
+                                                type="button"
+                                                aria-pressed={tp === r.type}
+                                                className={'tk-type' + (tp === r.type ? ' is-on' : '')}
+                                                onClick={() => {
+                                                    patch({
+                                                        rooms: rooms.map((x) => (x.id === r.id
+                                                            ? (Object.assign({}, x, { type: tp, open: OPEN_BY_TYPE[tp] }) as Room)
+                                                            : x)),
+                                                    });
+                                                }}
+                                            >
+                                                {tp}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="tk-grid3">
+                                        <Num label="الطول" unit="م" value={r.l} onChange={(v) => setRoom(r.id, 'l', v)} />
+                                        <Num label="العرض" unit="م" value={r.w} onChange={(v) => setRoom(r.id, 'w', v)} />
+                                        <Num label="خصم الفتحات" unit="م²" value={r.open} onChange={(v) => setRoom(r.id, 'open', v)} />
+                                    </div>
+                                    <div className="tk-row-foot">
+                                        <span>محارة الحوائط <b>{fmt(d.net)}</b> م²</span>
+                                        <span>بلاط أرضية <b>{fmt(d.floorTile)}</b> م²</span>
+                                        {d.wet ? <span>بلاط حوائط <b>{fmt(d.wallTile)}</b> م²</span> : null}
+                                        <button
+                                            type="button"
+                                            className="tk-del"
+                                            onClick={() => {
+                                                patch({ rooms: rooms.filter((x) => x.id !== r.id) });
+                                                setOpenRoom(null);
+                                            }}
+                                        >
+                                            امسح الأوضة
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : null}
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="tk-actions">
+                <FileButton
+                    variant="primary"
+                    onClick={() => {
+                        const fresh = room('أوضة جديدة', 'غرفة', '3.00', '3.00');
+                        patch({ rooms: rooms.concat([fresh]) });
+                        setOpenRoom(fresh.id);
+                    }}
+                >
+                    أضف أوضة
+                </FileButton>
+                <Link className="file-button is-compact" data-variant="secondary" to="/sheet">روح لشيت الحصر</Link>
+            </div>
+        </div>
+    );
+
+    const settingsPanel = (
+        <div className="tk-panel">
+            <div className="tk-grid3">
+                <Num label="ارتفاع السقف" unit="م" value={s.h} onChange={(v) => setS('h', v)} />
+                <Num label="سمك الحائط" unit="م" value={s.thick} onChange={(v) => setS('thick', v)} />
+                <Num label="ارتفاع بلاط الحوائط" unit="م" value={s.wetH} onChange={(v) => setS('wetH', v)} />
+            </div>
+            <div className="tk-toggle-row">
+                <span className="tk-field-label">محارة السقف</span>
+                <button type="button" className={'tk-switch' + (s.ceiling ? ' is-on' : '')} aria-pressed={s.ceiling} onClick={() => setS('ceiling', !s.ceiling)}>
+                    <span className="tk-switch-knob" />
+                    <span>{s.ceiling ? 'محسوبة' : 'مش محسوبة'}</span>
+                </button>
+            </div>
+            <Caption>الأرقام دي بتتطبق على كل الأوض. مقاس الطوبة والهالك لكل بند تحت في إعدادات متقدمة.</Caption>
+            <details className="tk-details">
+                <summary>إعدادات متقدمة<Chev /></summary>
+                <div className="tk-grid3" style={{ marginTop: '14px' }}>
+                    <Num label="طول الطوبة" unit="سم" value={s.bl} onChange={(v) => setS('bl', v)} />
+                    <Num label="سمك الطوبة" unit="سم" value={s.bw} onChange={(v) => setS('bw', v)} />
+                    <Num label="ارتفاع الطوبة" unit="سم" value={s.bh} onChange={(v) => setS('bh', v)} />
+                    <Num label="سمك المونة" unit="سم" value={s.joint} onChange={(v) => setS('joint', v)} />
+                    <Num label="طول الحوائط للمباني" unit="م" value={s.brickLen} placeholder={raw(Math.max(0, t.per - num(s.shared)))} onChange={(v) => setS('brickLen', v)} />
+                </div>
+                <div className="tk-shared">
+                    <label className="tk-shared-in">
+                        <span className="tk-field-label">طول الحوائط المشتركة</span>
+                        <span className="tk-shared-box">
+                            <input
+                                className="tk-input"
+                                inputMode="decimal"
+                                dir="ltr"
+                                value={s.shared}
+                                placeholder="0"
+                                aria-label="طول الحوائط المشتركة"
+                                onChange={(e) => setS('shared', e.target.value)}
+                            />
+                            <em>م</em>
+                        </span>
+                    </label>
+                    <div className="tk-shared-out">
+                        <span>المخصوم من المباني</span>
+                        <b>{m2(num(s.shared) * num(s.h))}</b>
+                        <i>{L(m1(num(s.shared)) + ' × ' + m1(num(s.h)))}</i>
+                    </div>
+                    <div className="tk-shared-out">
+                        <span>الباقي للحوائط</span>
+                        <b>{m1(Math.max(0, t.per - num(s.shared)))}</b>
+                        <i>{L('من ' + m1(t.per))}</i>
+                    </div>
+                </div>
+                <Caption>
+                    الطوبة بمقاس {L(raw(num(s.bl), 0) + ' × ' + raw(num(s.bw), 0) + ' × ' + raw(num(s.bh), 0) + ' سم')} وسمك مونة {L(raw(num(s.joint), 1) + ' سم')}،
+                    يعني الطوبة بمساحة المونة حواليها = {L(raw(t.modL) + ' × ' + raw(t.modW) + ' × ' + raw(t.modH))} م، وده {L(raw(t.module > 0 ? 1 / t.module : 0, 0))} طوبة في المتر المكعب.
+                </Caption>
+                <div className="tk-sub-h">الهالك لكل بند</div>
+                <div className="tk-grid3">
+                    <Num label="هالك المباني" unit="%" value={s.wBrick} onChange={(v) => setS('wBrick', v)} />
+                    <Num label="هالك المونة" unit="%" value={s.wMortar} onChange={(v) => setS('wMortar', v)} />
+                    <Num label="هالك المحارة" unit="%" value={s.wPlaster} onChange={(v) => setS('wPlaster', v)} />
+                    <Num label="هالك بلاط الأرضيات" unit="%" value={s.wFloor} onChange={(v) => setS('wFloor', v)} />
+                    <Num label="هالك بلاط الحوائط" unit="%" value={s.wWall} onChange={(v) => setS('wWall', v)} />
+                </div>
+                <Caption>كل بند بياخد الهالك بتاعه لوحده، وبيتحسب في كميته وتكلفته، والمعادلة في الشيت بتوريه.</Caption>
+            </details>
+        </div>
+    );
+
+    const sheetPanel = (
+        <div className="tk-panel">
+            <div className="tk-table" role="table" aria-label="شيت الحصر">
+                <div className="tk-thead" role="row">
+                    <span role="columnheader">البند</span>
+                    <span role="columnheader">الكمية</span>
+                    <span role="columnheader">السعر</span>
+                    <span role="columnheader">التكلفة</span>
+                </div>
+                {items.map((it) => {
+                    const open = openItem === it.key;
+                    const shownCost = it.cost;
+                    const priced = num(it.price) > 0;
+                    return (
+                        <div className={'tk-tbody' + (open ? ' is-open' : '')} key={it.key}>
+                            <button type="button" className="tk-trow" aria-expanded={open} onClick={() => setOpenItem(open ? null : it.key)}>
+                                <span className="tk-cell-name" role="cell">
+                                    {it.name}
+                                </span>
+                                <span className="tk-cell-qty" role="cell">
+                                    <b>{it.qty}</b>
+                                    <em>{it.unit}</em>
+
+                                </span>
+                                <span className="tk-cell-price" role="cell">
+                                    <span className="tk-cell-price-in">
+                                        <input
+                                            className="tk-price-input"
+                                            inputMode="decimal"
+                                            dir="ltr"
+                                            value={it.price}
+                                            placeholder="—"
+                                            aria-label={it.priceLabel}
+                                            onClick={(e) => e.stopPropagation()}
+                                            onChange={(e) => setP(it.key as keyof Prices, e.target.value)}
+                                        />
+                                    </span>
+                                </span>
+                                <span className="tk-cell-cost" role="cell">
+                                    {priced ? money(shownCost) : <span className="tk-noprice">من غير سعر</span>}
+                                </span>
+                            </button>
+                            {open ? (
+                                <div className="tk-trow-detail">
+                                    <div className="tk-formula">{it.f1}</div>
+                                    {it.f2 ? <div className="tk-formula">{it.f2}</div> : null}
+                                    <div className="tk-formula">{it.priceLabel}</div>
+                                </div>
+                            ) : null}
+                        </div>
+                    );
+                })}
+                <div className={'tk-tfoot' + (grand > 0 ? '' : ' is-zero')}>
+                    <span>الإجمالي التقديري</span>
+                    <b>{money(grand)} ج.م</b>
+                </div>
+            </div>
+            <Caption>
+                {grand > 0
+                    ? 'التكلفة = الكمية × سعر الوحدة. دوس على أي بند تشوف معادلته.'
+                    : 'لسه مفيش أسعار. اكتب سعر أي بند، والإجمالي هيتحسب على طول. دوس على البند تشوف معادلته.'}
+            </Caption>
+
+            <details className="tk-details">
+                <summary>التفصيل أوضة أوضة<Chev /></summary>
+                <div className="tk-breakdown">
+                    {t.perRoom.map(({ room: r, d }) => (
+                        <div className="tk-brow" key={'b' + r.id}>
+                            <div className="tk-bname">{r.name} <span>{r.type}</span></div>
+                            <div className="tk-bvals">
+                                <span>مساحة <b>{fmt(d.area)}</b></span>
+                                <span>محيط <b>{fmt(d.per)}</b></span>
+                                <span>محارة <b>{fmt(d.net)}</b></span>
+                                <span>بلاط أرضية <b>{fmt(d.floorTile)}</b></span>
+                                {d.wet ? <span>بلاط حوائط <b>{fmt(d.wallTile)}</b></span> : null}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </details>
+
+            <div className="tk-export">
+                <CopyButton text={exportText} label="انسخ الجدول لإكسل" />
+                <span className="tk-export-note">الصق في أول خانة في إكسل، الأعمدة بتفصل لوحدها.</span>
+            </div>
+            <details className="tk-details">
+                <summary>شوف النص اللي هيتنسخ<Chev /></summary>
+                <pre className="tk-pre">{exportText}</pre>
+            </details>
+
+            <section className="tk-save">
+                <h3 className="tk-save-h">احفظ شغلك</h3>
+                <p className="tk-save-p">
+                    شغلك بيتحفظ على جهازك لوحده. الكود ده للاحتياط، أو لو هتفتح الشيت على جهاز تاني: خده معاك في واتساب أو نوتس، ولما ترجع الصقه تحت وكل حاجة ترجع زي ما هي.
+                </p>
+                {code ? (
+                    <div className="tk-save-out">
+                        <textarea className="tk-save-code" readOnly rows={7} value={code} onFocus={(e) => e.currentTarget.select()} />
+                        <CopyButton text={code} label="انسخ الكود" />
+                    </div>
+                ) : null}
+                <div className="tk-save-actions">
+                    <button type="button" className="tk-btn is-primary" onClick={makeCode}>{code ? 'اعمل كود جديد' : 'اعمل كود حفظ'}</button>
+                </div>
+                <label className="tk-save-paste">
+                    <span>عندك كود؟ الصقه هنا</span>
+                    <textarea
+                        className="tk-save-code"
+                        rows={3}
+                        value={paste}
+                        onChange={(e) => setPaste(e.target.value)}
+                        placeholder="k1..."
+                        spellCheck={false}
+                    />
+                </label>
+                <div className="tk-save-actions">
+                    <button type="button" className="tk-btn" onClick={restore} disabled={!paste.trim()}>استرجاع</button>
+                </div>
+                {saveMsg ? <p className="tk-save-msg">{saveMsg}</p> : null}
+            </section>
+
+        </div>
+    );
+
+    return (
+        <FileCard lang="ar" dir="rtl">
+            <Header
+                title="احصرلى"
+                fact="حصر كميات التشطيبات"
+                intro="اكتب مقاسات الأوض، والشيت بيتحسب لوحده. شغلك بيتحفظ على جهازك، وفي كود حفظ للاحتياط."
+            />
+
+            {canInstall ? (
+                <div className="tk-install">
+                    <span>نزّل احصرلى على شاشتك وافتحه من غير نت</span>
+                    <button type="button" className="file-button is-compact is-primary" onClick={install}>
+                        تثبيت
+                    </button>
+                </div>
+            ) : null}
+
+            <div className="tk-app">
+            <div className="tk-bar" role="status">
+                <div className="tk-stat"><span>المساحة</span><span className="tk-stat-v"><b>{fmt(t.area)}</b><i>م²</i></span></div>
+                <div className="tk-stat"><span>الطوب</span><span className="tk-stat-v"><b>{raw(t.bricks, 0)}</b><i>طوبة</i></span></div>
+                <div className={'tk-stat tk-stat-total' + (grand > 0 ? '' : ' is-zero')}>
+                    <span>الإجمالي</span><span className="tk-stat-v"><b>{money(grand)}</b><i>ج.م</i></span>
+                </div>
+            </div>
+
+            <nav className="tk-tabs" aria-label="أقسام الشيت">
+                <NavLink to="/" end className="tk-tab">الأوض<span className="tk-tab-n">{rooms.length}</span></NavLink>
+                <NavLink to="/settings" className="tk-tab">الإعدادات</NavLink>
+                <NavLink to="/sheet" className="tk-tab">شيت الحصر</NavLink>
+            </nav>
+            <Routes>
+                <Route path="/" element={roomsPanel} />
+                <Route path="/settings" element={settingsPanel} />
+                <Route path="/sheet" element={sheetPanel} />
+            </Routes>
+            </div>
+
+            <Callout title="دي أرقام تقديرية" tone="warning">
+                محسوبة من المقاسات اللي انت كتبتها، مش من قياس على المسقط. المباني من غير خصم الفتحات ومن غير أعمدة أو كمرات.
+            </Callout>
+
+            <Closing>الحساب كله بيتم على جهازك ومفيش حاجة بتتبعت لأي مكان، والشيت بيفتح من غير نت. شغلك بيتحفظ على جهازك لوحده، والكود اللي في شيت الحصر للاحتياط أو لنقل الشغل لجهاز تاني.</Closing>
+            <Callout title="الدعم">
+                في حاجة مش واضحة، أو عندك اقتراح أو عايز تبعت ملاحظة؟{' '}
+                <a href="https://github.com/ahmed-fekrey" target="_blank" rel="noreferrer">github.com/ahmed-fekrey</a>
+                {' '}أو كلّمنا على{' '}
+                <a href="tel:+201023866563" dir="ltr">01023866563</a>
+            </Callout>
+
+            <Callout title="الملاحظات">
+                <textarea
+                    className="tk-note"
+                    rows={3}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="لو عندك ملاحظة على الأبلكيشن أو حاجة عايزها تتطور اكتبها هنا"
+                    aria-label="ملاحظات"
+                />
+                <a
+                    className={'file-button is-compact tk-note-send' + (note.trim() ? '' : ' is-off')}
+                    href={note.trim() ? 'https://wa.me/201023866563?text=' + encodeURIComponent(note.trim()) : undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-disabled={note.trim() ? undefined : true}
+                    onClick={(e) => {
+                        if (!note.trim()) e.preventDefault();
+                    }}
+                >
+                    ابعت على واتساب
+                </a>
+            </Callout>
+        </FileCard>
+    );
+}
