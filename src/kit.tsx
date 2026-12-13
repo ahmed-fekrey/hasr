@@ -137,7 +137,7 @@ export function FileButton({ variant, onClick, children }: { variant?: string; o
 /* ---------- local persistence ---------- */
 export function useLocalState<T>(key: string, initial: T) {
     const [stored, setStoredState] = useState<T>(() => {
-        const roomsOf = (v: any) => (v && Array.isArray(v.rooms) ? v.rooms.length : 0);
+        const roomsOf = (v: any) => (v && Array.isArray(v.rooms) ? v.rooms.length : 0) + (v && Array.isArray(v.sup) ? v.sup.length : 0);
         let main: any = null;
         let bak: any = null;
         try {

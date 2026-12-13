@@ -370,7 +370,7 @@ export function App() {
 
     useEffect(() => {
         if (!saved.ready || touched.current) return;
-        if (stored && Array.isArray(stored.rooms) && stored.rooms.length > 0) setLocal(Object.assign({}, INITIAL, stored));
+        if (stored && ((Array.isArray(stored.rooms) && stored.rooms.length > 0) || (Array.isArray(stored.sup) && stored.sup.length > 0))) setLocal(Object.assign({}, INITIAL, stored));
     }, [saved.ready, stored]);
 
     const store = local;
@@ -943,6 +943,22 @@ export function App() {
                                     </span>
                                     <Chev open={open} />
                                 </button>
+                                <div className="tk-sup-row-actions">
+                                    {safeLink ? (
+                                        <a className="tk-sup-open" href={safeLink} target="_blank" rel="noreferrer">
+                                            افتح الموقع
+                                            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" focusable="false">
+                                                <path d="M4.5 2.5h5v5M9.5 2.5 4 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                                            </svg>
+                                        </a>
+                                    ) : (
+                                        <span className="tk-sup-nolink">لسه مفيش لينك</span>
+                                    )}
+                                    <button type="button" className="tk-sup-edit" onClick={() => setOpenSup(open ? null : row.id)}>
+                                        {open ? 'اقفل' : 'تعديل'}
+                                    </button>
+                                    {row.date ? <span className="tk-sup-date">{row.date}</span> : null}
+                                </div>
                                 {open ? (
                                     <div className="tk-row-body">
                                         {supFields(row, (k, v) => setSupField(row.id, k, v))}

@@ -274,3 +274,20 @@ body { background: var(--ds-page); }
 .tk-empty span { font-size: 12px; line-height: 18px; color: var(--ds-ink-2); }
 .tk-sup-unit { font-size: 11px; color: var(--ds-ink-2); margin-inline-start: 3px; }
 .tk-sup-link { font-size: 11.5px; color: var(--ds-teal); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- supplier row actions ---------- */
+.tk-sup-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 0 0 12px; margin-top: -4px; }
+.tk-sup-open {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600; color: var(--ds-teal); text-decoration: none;
+    border: 1px solid var(--ds-hairline); border-radius: 999px; padding: 6px 12px; min-height: 34px;
+    background: var(--ds-background-1);
+}
+.tk-sup-open:active { transform: translateY(1px); }
+.tk-sup-edit {
+    font: inherit; font-size: 12px; color: var(--ds-ink-2); background: transparent; border: 0;
+    padding: 6px 2px; min-height: 34px; cursor: pointer;
+    text-decoration: underline; text-underline-offset: 3px;
+}
+.tk-sup-nolink { font-size: 11.5px; color: var(--ds-ink-3); }
+.tk-sup-date { font-size: 11.5px; color: var(--ds-ink-2); margin-inline-start: auto; }
