@@ -1110,7 +1110,7 @@ export function App() {
     const supCard = (x: any) => {
         const first = x.prices[0];
         const link = safeUrl(x.link);
-        const sub = [first && first.material ? first.material : 'لسه مفيش مواد', catLabel(x.cat)].filter((v) => !!v).join(' · ');
+        const sub = first && first.material ? first.material : 'لسه مفيش مواد';
         return (
             <div className={'tk-sup-card' + (x.fromCatalog ? ' is-cat' : '')} key={x.id}>
                 <div className="tk-sup-card-top">
