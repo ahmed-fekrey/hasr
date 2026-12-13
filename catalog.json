@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "updated": "2026-12-14",
+  "suppliers": [
+    {
+      "id": "t1",
+      "name": "مورد تجريبي (احصرلى)",
+      "cat": "cement",
+      "phone": "01001234567",
+      "place": "القاهرة",
+      "link": "https://example.com/cement",
+      "materials": [
+        { "material": "أسمنت بورتلاندي", "unit": "شيكارة", "price": "210", "date": "2026-12-12" }
+      ]
+    }
+  ]
+}
