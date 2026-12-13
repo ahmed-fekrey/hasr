@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Callout, Caption, Closing, CopyButton, FileButton, FileCard, Header, Link, NavLink, Route, Routes, useLocalState } from './kit';
+import { Callout, Caption, Closing, CopyButton, FileButton, FileCard, Header, Link, NavLink, Route, Routes, useCurrentPath, useLocalState } from './kit';
 
 type RoomType = 'غرفة' | 'ريسبشن' | 'مطبخ' | 'حمام' | 'طرقة' | 'بلكونة';
 const TYPES: RoomType[] = ['غرفة', 'ريسبشن', 'مطبخ', 'حمام', 'طرقة', 'بلكونة'];
 const WET: RoomType[] = ['مطبخ', 'حمام'];
 
-type Room = { id: string; name: string; type: RoomType; l: string; w: string; open: string };
+type Room = { id: string; name: string; type: RoomType; l: string; w: string; open: string; ow: string; sk: boolean };
 type Settings = {
     h: string; thick: string; brickLen: string; shared: string; bl: string; bw: string; bh: string;
-    joint: string; waste: string; coats: string; puttyCoats: string; primerFaces: string; cover: string; ceiling: boolean; wetH: string;
+    joint: string; waste: string; coats: string; puttyCoats: string; primerFaces: string; cover: string; ceiling: boolean; wetH: string; skirtH: string;
     wBrick: string; wMortar: string; wPlaster: string; wPaint: string; wPutty: string; wPrimer: string; wFloor: string; wWall: string;
 };
 type Prices = { brick: string; mortar: string; plaster: string; ceiling: string; paint: string; putty: string; primer: string; floor: string; wall: string };
@@ -19,18 +19,38 @@ type SheetRow = {
 };
 type SheetItem = {
     key: string; name: string; unit?: string; qty?: string; price?: string; cost: number;
+    subLines?: { name: string; value: React.ReactNode }[];
     f1?: string; f2?: string; priceLabel?: string; children?: SheetRow[];
     groupTotal?: number; groupIncomplete?: boolean; sumLine?: string; priceKey?: string; baseNote?: string;
     hidePrice?: boolean; ownQty?: string; ownWastePct?: number;
 };
-type Store = { v: number; rooms: Room[]; s: Settings; p: Prices };
+type Supplier = { id: string; supplier: string; company: string; material: string; unit: string; price: string; date: string; link: string };
+type Store = { v: number; rooms: Room[]; s: Settings; p: Prices; sup: Supplier[] };
 
 const DEFAULT_SETTINGS: Settings = {
     h: '3.00', thick: '0.12', brickLen: '', shared: '0', bl: '25', bw: '12', bh: '6', joint: '1.0',
-    waste: '5', coats: '2', puttyCoats: '2', primerFaces: '1', cover: '10', ceiling: true, wetH: '2.10',
+    waste: '5', coats: '2', puttyCoats: '2', primerFaces: '1', cover: '10', ceiling: true, wetH: '2.10', skirtH: '0.10',
     wBrick: '5', wMortar: '5', wPlaster: '5', wPaint: '5', wPutty: '5', wPrimer: '5', wFloor: '5', wWall: '5',
 };
 const DEFAULT_PRICES: Prices = { brick: '', mortar: '', plaster: '', ceiling: '', paint: '', putty: '', primer: '', floor: '', wall: '' };
+
+/* الموردين: سجل بيكتبه هو، مفيش أي بيانات جاهزة */
+function emptySupplier(): Supplier {
+    return { id: '', supplier: '', company: '', material: '', unit: '', price: '', date: '', link: '' };
+}
+function normSuppliers(input: any): Supplier[] {
+    if (!Array.isArray(input)) return [];
+    return input.filter((x: any) => x && typeof x === 'object').map((x: any) => ({
+        id: String(x.id || ''),
+        supplier: String(x.supplier || ''),
+        company: String(x.company || ''),
+        material: String(x.material || ''),
+        unit: String(x.unit || ''),
+        price: String(x.price || ''),
+        date: String(x.date || ''),
+        link: String(x.link || ''),
+    }));
+}
 
 /* old save codes only had one waste value for the tiles; carry it into the new per-item fields */
 function normSettings(raw: any): Settings {
@@ -40,6 +60,7 @@ function normSettings(raw: any): Settings {
     if (raw && raw.puttyCoats === undefined) s.puttyCoats = DEFAULT_SETTINGS.puttyCoats;
     if (raw && raw.primerFaces === undefined) s.primerFaces = DEFAULT_SETTINGS.primerFaces;
     if (raw && raw.shared === undefined) s.shared = DEFAULT_SETTINGS.shared;
+    if (raw && raw.skirtH === undefined) s.skirtH = DEFAULT_SETTINGS.skirtH;
     return s;
 }
 
@@ -50,7 +71,7 @@ const OPEN_BY_TYPE: Record<RoomType, string> = {
 let seq = 0;
 const newId = () => `r${Date.now().toString(36)}${(seq++).toString(36)}`;
 function room(name: string, type: RoomType, l: string, w: string): Room {
-    return { id: newId(), name, type, l, w, open: OPEN_BY_TYPE[type] };
+    return { id: newId(), name, type, l, w, open: OPEN_BY_TYPE[type], ow: '0', sk: true };
 }
 const DEFAULT_ROOMS: Room[] = [
     room('ريسبشن', 'ريسبشن', '5.00', '4.00'),
@@ -60,7 +81,7 @@ const DEFAULT_ROOMS: Room[] = [
     room('حمام', 'حمام', '2.40', '1.80'),
     room('طرقة', 'طرقة', '4.00', '1.20'),
 ];
-const INITIAL: Store = { v: 3, rooms: DEFAULT_ROOMS, s: DEFAULT_SETTINGS, p: DEFAULT_PRICES };
+const INITIAL: Store = { v: 4, rooms: DEFAULT_ROOMS, s: DEFAULT_SETTINGS, p: DEFAULT_PRICES, sup: [] };
 
 /* ---------- numbers ---------- */
 function norm(input: string): string {
@@ -109,7 +130,7 @@ const b64u = {
 };
 
 async function packState(store: Store): Promise<string> {
-    const bytes = new TextEncoder().encode(JSON.stringify({ v: 3, rooms: store.rooms, s: store.s, p: store.p }));
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 4, rooms: store.rooms, s: store.s, p: store.p, sup: store.sup || [] }));
     const CS = (window as any).CompressionStream;
     if (typeof CS === 'function') {
         try {
@@ -138,12 +159,12 @@ async function unpackState(code: string): Promise<Store | null> {
     try {
         const obj = JSON.parse(new TextDecoder().decode(bytes));
         if (!obj || !Array.isArray(obj.rooms) || !obj.s || !obj.p) return null;
-        return { v: 3, rooms: obj.rooms as Room[], s: normSettings(obj.s), p: Object.assign({}, DEFAULT_PRICES, obj.p || {}) as Prices };
+        return { v: 4, rooms: obj.rooms as Room[], s: normSettings(obj.s), p: Object.assign({}, DEFAULT_PRICES, obj.p || {}) as Prices, sup: normSuppliers(obj.sup) };
     } catch (e) { return null; }
 }
 
 /* ---------- the maths ---------- */
-type Derived = { area: number; per: number; gross: number; open: number; net: number; wet: boolean; floorTile: number; wallTile: number; wallTileNet: number };
+type Derived = { area: number; per: number; gross: number; open: number; net: number; wet: boolean; floorTile: number; wallTile: number; wallTileNet: number; openW: number; skirtOn: boolean; skirtLen: number; skirtArea: number };
 
 function derive(r: Room, s: Settings): Derived {
     const L = num(r.l), W = num(r.w), H = num(s.h);
@@ -154,7 +175,14 @@ function derive(r: Room, s: Settings): Derived {
     const net = Math.max(0, gross - open);
     const wet = WET.indexOf(r.type) !== -1;
     const wallNet = wet ? Math.max(0, per * num(s.wetH) - open) : 0;
-    return { area, per, gross, open, net, wet, floorTile: area, wallTile: wallNet, wallTileNet: wallNet };
+    /* الوزرة: المحيط ناقص عرض الأبواب والفتحات اللي بتوصل للأرض */
+    const openW = Math.min(num(r.ow), per);
+    const skirtOn = r.sk !== false;
+    const skirtLen = skirtOn ? Math.max(0, per - openW) : 0;
+    return {
+        area, per, gross, open, net, wet, floorTile: area, wallTile: wallNet, wallTileNet: wallNet,
+        openW, skirtOn, skirtLen, skirtArea: skirtLen * num(s.skirtH),
+    };
 }
 
 type Totals = {
@@ -164,6 +192,7 @@ type Totals = {
     module: number; brickUnit: number; modL: number; modW: number; modH: number;
     mortarBase: number; mortar: number;
     plasterQ: number; plasterWallQ: number; ceilQ: number; paintBase: number; paintQ: number;
+    skirtH: number; skirtLen: number; skirtArea: number; openW: number;
     puttyBase: number; puttyQ: number; primerBase: number; primerQ: number;
     floorBase: number; floorQ: number; wallBase: number; wallQ: number;
     w: { brick: number; mortar: number; plaster: number; paint: number; putty: number; primer: number; floor: number; wall: number };
@@ -203,6 +232,10 @@ function totals(rooms: Room[], s: Settings): Totals {
     const puttyBase = plasterQ * puttyCoats;
     const primerBase = plasterQ * primerFaces;
     const wallNet = sum((d) => d.wallTile);
+    const skirtH = num(s.skirtH);
+    const skirtLen = sum((d) => d.skirtLen);
+    const skirtArea = skirtLen * skirtH;
+    const openW = sum((d) => (d.skirtOn ? d.openW : 0));
     return {
         area, per, gross: sum((d) => d.gross), open: sum((d) => d.open), net, ceil, plaster,
         coats, puttyCoats, primerFaces, cover, liters: paintBase / cover,
@@ -215,6 +248,7 @@ function totals(rooms: Room[], s: Settings): Totals {
         primerBase, primerQ: withW(primerBase, w.primer),
         floorBase: area, floorQ: withW(area, w.floor),
         wallBase: wallNet, wallQ: withW(wallNet, w.wall),
+        skirtH, skirtLen, skirtArea, openW,
         w, perRoom,
     };
 }
@@ -250,6 +284,28 @@ function Num({ label, value, onChange, unit, placeholder, inline }: {
     );
 }
 
+
+/* ---------- text field (names, links, dates) ---------- */
+function Txt({ label, value, onChange, type, dir, placeholder, inputMode }: {
+    label: string; value: string; onChange: (v: string) => void;
+    type?: string; dir?: string; placeholder?: string; inputMode?: string;
+}) {
+    return (
+        <label className="tk-field">
+            <span className="tk-field-label">{label}</span>
+            <input
+                className="tk-tin"
+                type={type || 'text'}
+                dir={dir || 'auto'}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={placeholder}
+                inputMode={inputMode as any}
+                aria-label={label}
+            />
+        </label>
+    );
+}
 
 /* ---------- install prompt (Android Chrome) ---------- */
 function useInstallPrompt() {
@@ -308,6 +364,9 @@ export function App() {
     const [saveMsg, setSaveMsg] = useState('');
     const [note, setNote] = useState('');
     const { canInstall, install } = useInstallPrompt();
+    const path = useCurrentPath();
+    const isSheet = path === '/' || path === '/settings' || path === '/sheet';
+
 
     useEffect(() => {
         if (!saved.ready || touched.current) return;
@@ -327,13 +386,33 @@ export function App() {
     };
     const setS = (key: keyof Settings, value: string | boolean) => patch({ s: Object.assign({}, s, { [key]: value }) as Settings });
     const setP = (key: keyof Prices, value: string) => patch({ p: Object.assign({}, p, { [key]: value }) as Prices });
-    const setRoom = (id: string, key: keyof Room, value: string) =>
+    const setRoom = (id: string, key: keyof Room, value: string | boolean) =>
         patch({ rooms: rooms.map((r) => (r.id === id ? (Object.assign({}, r, { [key]: value }) as Room) : r)) });
+
+    const sup: Supplier[] = normSuppliers(store && store.sup);
+    const [supDraft, setSupDraft] = useState<Supplier>(emptySupplier());
+    const [supMsg, setSupMsg] = useState('');
+    const [openSup, setOpenSup] = useState<string | null>(null);
+
+    const setSupList = (next: Supplier[]) => patch({ sup: next });
+    const setSupField = (id: string, key: keyof Supplier, value: string) =>
+        setSupList(sup.map((x) => (x.id === id ? (Object.assign({}, x, { [key]: value }) as Supplier) : x)));
+    const addSupplier = () => {
+        if (!supDraft.supplier.trim() && !supDraft.company.trim() && !supDraft.material.trim()) {
+            setSupMsg('اكتب على الأقل اسم المورد أو الشركة والمادة.');
+            return;
+        }
+        const row = Object.assign({}, supDraft, { id: newId() }) as Supplier;
+        setSupList(sup.concat([row]));
+        setSupDraft(emptySupplier());
+        setSupMsg('');
+        setOpenSup(row.id);
+    };
 
     const makeCode = async () => {
         setSaveMsg('');
         try {
-            setCode(await packState({ v: 3, rooms, s, p }));
+            setCode(await packState({ v: 4, rooms, s, p, sup }));
         } catch (e) {
             setSaveMsg('مقدرتش أعمل الكود. جرب تاني.');
         }
@@ -359,7 +438,7 @@ export function App() {
         plaster: Math.round(r2(t.plasterWallQ) * num(p.plaster)),
         ceiling: Math.round(r2(t.ceilQ) * num(p.ceiling)),
         paint: Math.round(r2(t.plasterQ) * num(p.paint)),
-        floor: Math.round(r2(t.floorQ) * num(p.floor)),
+        floor: Math.round(r2(t.floorQ + t.skirtArea) * num(p.floor)),
         wall: Math.round(r2(t.wallQ) * num(p.wall)),
     };
     const grand = cost.brick + cost.plaster + cost.ceiling + cost.paint + cost.floor + cost.wall;
@@ -393,9 +472,18 @@ export function App() {
             f2: '', priceLabel: 'سعر المتر', price: p.paint, cost: cost.paint,
         },
         {
-            key: 'floor', name: 'بلاط الأرضيات', unit: 'م²', qty: raw(t.floorQ),
+            key: 'floor', name: 'بلاط الأرضيات', unit: 'م²', qty: raw(r2(t.floorQ + t.skirtArea)),
             f1: `${m2(t.floorBase)} مساحة + هالك ${L(pct(t.w.floor))} = ${m2(t.floorQ)}`,
-            f2: '', priceLabel: 'سعر المتر المسطح', price: p.floor, cost: cost.floor,
+            f2: `+ الوزرة ${m2(t.skirtArea)} ${L('(' + m1(t.skirtLen) + ' × ' + m1(t.skirtH) + ')')} = ${m2(r2(t.floorQ + t.skirtArea))}`,
+            subLines: [{
+                name: 'منها الوزرة',
+                value: (
+                    <>
+                        <b>{fmt(t.skirtLen)}</b><em>م</em><span className="tk-sub-txt"> طول · </span><b>{fmt(t.skirtArea)}</b><em>م²</em>
+                    </>
+                ),
+            }],
+            priceLabel: 'سعر المتر المسطح', price: p.floor, cost: cost.floor,
         },
         {
             key: 'wall', name: 'بلاط الحوائط', unit: 'م²', qty: raw(t.wallQ),
@@ -419,6 +507,7 @@ export function App() {
         row(['سمك المونة (سم)', raw(num(s.joint), 1)]);
         row(['محارة السقف', s.ceiling ? 'محسوبة' : 'غير محسوبة']);
         row(['ارتفاع بلاط الحوائط (م)', raw(num(s.wetH))]);
+        row(['ارتفاع الوزرة (م)', raw(num(s.skirtH))]);
         row(['هالك المباني', raw(t.w.brick, 0) + '%']);
         row(['هالك المونة', raw(t.w.mortar, 0) + '%']);
         row(['هالك المحارة', raw(t.w.plaster, 0) + '%']);
@@ -434,12 +523,16 @@ export function App() {
                 it.name, it.unit || '', it.qty || '', raw(wpct[it.key] || 0, 0) + '%',
                 (it.f1 || '') + (it.f2 ? ' — ' + it.f2 : ''), raw(num(it.price), 0), raw(it.cost, 0),
             ]);
+            if (it.key === 'floor') {
+                row(['منها الوزرة (مساحة)', 'م²', raw(t.skirtArea), '', 'الطول ' + raw(t.skirtLen) + ' م × ارتفاع الوزرة ' + raw(t.skirtH) + ' م', '', '']);
+                row(['منها الوزرة (طول)', 'م', raw(t.skirtLen), '', 'المحيط ' + raw(t.per) + ' م − عرض الفتحات ' + raw(t.openW) + ' م', '', '']);
+            }
         });
         row(['الإجمالي', '', '', '', '', '', raw(grand, 0)]);
         row([]);
-        row(['الأوضة', 'النوع', 'الطول (م)', 'العرض (م)', 'المساحة (م²)', 'المحيط (م)', 'الفتحات (م²)', 'محارة الحوائط (م²)', 'بلاط أرضية (م²)', 'بلاط حوائط (م²)']);
+        row(['الأوضة', 'النوع', 'الطول (م)', 'العرض (م)', 'المساحة (م²)', 'المحيط (م)', 'الفتحات (م²)', 'محارة الحوائط (م²)', 'بلاط أرضية (م²)', 'بلاط حوائط (م²)', 'عرض الفتحات (م)', 'وزرة (م)', 'وزرة (م²)']);
         t.perRoom.forEach(({ room: r, d }) => row([
-            r.name, r.type, raw(num(r.l)), raw(num(r.w)), raw(d.area), raw(d.per), raw(d.open), raw(d.net), raw(d.floorTile), raw(d.wallTile),
+            r.name, r.type, raw(num(r.l)), raw(num(r.w)), raw(d.area), raw(d.per), raw(d.open), raw(d.net), raw(d.floorTile), raw(d.wallTile), raw(d.openW), raw(d.skirtLen), raw(d.skirtArea),
         ]));
         return lines.join('\n');
     }, [t, s, p, grand, items]);
@@ -489,11 +582,26 @@ export function App() {
                                         <Num label="الطول" unit="م" value={r.l} onChange={(v) => setRoom(r.id, 'l', v)} />
                                         <Num label="العرض" unit="م" value={r.w} onChange={(v) => setRoom(r.id, 'w', v)} />
                                         <Num label="خصم الفتحات" unit="م²" value={r.open} onChange={(v) => setRoom(r.id, 'open', v)} />
+                                        <Num label="عرض الأبواب والفتحات" unit="م" value={r.ow} onChange={(v) => setRoom(r.id, 'ow', v)} />
                                     </div>
+                                    <div className="tk-toggle-row">
+                                        <span className="tk-field-label">الوزرة في الأوضة دي</span>
+                                        <button
+                                            type="button"
+                                            className={'tk-switch' + (r.sk !== false ? ' is-on' : '')}
+                                            aria-pressed={r.sk !== false}
+                                            onClick={() => setRoom(r.id, 'sk', r.sk === false)}
+                                        >
+                                            <span className="tk-switch-knob" />
+                                            <span>{r.sk !== false ? 'محسوبة' : 'مش محسوبة'}</span>
+                                        </button>
+                                    </div>
+                                    <Caption>الوزرة بتتحسب على المحيط ناقص عرض الأبواب والفتحات اللي بتوصل للأرض.</Caption>
                                     <div className="tk-row-foot">
                                         <span>محارة الحوائط <b>{fmt(d.net)}</b> م²</span>
                                         <span>بلاط أرضية <b>{fmt(d.floorTile)}</b> م²</span>
                                         {d.wet ? <span>بلاط حوائط <b>{fmt(d.wallTile)}</b> م²</span> : null}
+                                        <span>وزرة <b>{fmt(d.skirtLen)}</b> م</span>
                                         <button
                                             type="button"
                                             className="tk-del"
@@ -533,7 +641,9 @@ export function App() {
                 <Num label="ارتفاع السقف" unit="م" value={s.h} onChange={(v) => setS('h', v)} />
                 <Num label="سمك الحائط" unit="م" value={s.thick} onChange={(v) => setS('thick', v)} />
                 <Num label="ارتفاع بلاط الحوائط" unit="م" value={s.wetH} onChange={(v) => setS('wetH', v)} />
+                <Num label="ارتفاع الوزرة" unit="م" value={s.skirtH} onChange={(v) => setS('skirtH', v)} />
             </div>
+            <Caption>ارتفاع الوزرة {m1(num(s.skirtH))} يعني {L(raw(num(s.skirtH) * 100, 0) + ' سم')}، وبيتطبق على كل الأوض اللي الوزرة فيها مفتوحة.</Caption>
             <div className="tk-toggle-row">
                 <span className="tk-field-label">محارة السقف</span>
                 <button type="button" className={'tk-switch' + (s.ceiling ? ' is-on' : '')} aria-pressed={s.ceiling} onClick={() => setS('ceiling', !s.ceiling)}>
@@ -637,6 +747,16 @@ export function App() {
                                     {priced ? money(shownCost) : <span className="tk-noprice">من غير سعر</span>}
                                 </span>
                             </button>
+                            {it.subLines ? (
+                                <div className="tk-subs">
+                                    {it.subLines.map((sb) => (
+                                        <div className="tk-sub-line" key={sb.name}>
+                                            <span>{sb.name}</span>
+                                            <b>{sb.value}</b>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
                             {open ? (
                                 <div className="tk-trow-detail">
                                     <div className="tk-formula">{it.f1}</div>
@@ -670,6 +790,7 @@ export function App() {
                                 <span>محارة <b>{fmt(d.net)}</b></span>
                                 <span>بلاط أرضية <b>{fmt(d.floorTile)}</b></span>
                                 {d.wet ? <span>بلاط حوائط <b>{fmt(d.wallTile)}</b></span> : null}
+                                <span>وزرة <b>{fmt(d.skirtLen)}</b></span>
                             </div>
                         </div>
                     ))}
@@ -719,6 +840,141 @@ export function App() {
         </div>
     );
 
+    const supFields = (row: Supplier, onChange: (k: keyof Supplier, v: string) => void) => (
+        <div className="tk-sup-form">
+            <Txt label="المورد" value={row.supplier} onChange={(v) => onChange('supplier', v)} placeholder="اسم المورد أو المكتب" />
+            <Txt label="الشركة" value={row.company} onChange={(v) => onChange('company', v)} placeholder="اسم الشركة" />
+            <Txt label="المادة" value={row.material} onChange={(v) => onChange('material', v)} placeholder="أسمنت، سيراميك، دهانات" />
+            <div className="tk-grid2">
+                <Txt label="الوحدة" value={row.unit} onChange={(v) => onChange('unit', v)} placeholder="م² / طوبة / شيكارة" />
+                <Txt label="السعر (ج.م)" value={row.price} onChange={(v) => onChange('price', v)} dir="ltr" inputMode="decimal" placeholder="0" />
+            </div>
+            <div className="tk-grid2">
+                <Txt label="التاريخ" value={row.date} onChange={(v) => onChange('date', v)} type="date" dir="ltr" />
+                <Txt label="لينك" value={row.link} onChange={(v) => onChange('link', v)} type="url" dir="ltr" inputMode="url" placeholder="https://" />
+            </div>
+        </div>
+    );
+
+    const scopeItems = [
+        { key: 'brick', name: 'مباني الطوب', unit: 'طوبة', qty: raw(t.bricks, 0), note: m3(t.brickVol) + ' مباني، طول الحوائط ' + m1(t.brickLen) },
+        { key: 'plaster', name: 'المحارة', unit: 'م²', qty: raw(t.plasterWallQ), note: 'حوائط صافي ' + m2(t.net) + ' + هالك ' + raw(t.w.plaster, 0) + '%' },
+        { key: 'ceiling', name: 'محارة السقف (الكومازيت)', unit: 'م²', qty: s.ceiling ? raw(t.ceilQ) : '—', note: s.ceiling ? 'أسقف ' + m2(t.ceil) + ' + هالك ' + raw(t.w.plaster, 0) + '%' : 'محارة السقف مقفولة من الإعدادات' },
+        { key: 'paint', name: 'النقاشة', unit: 'م²', qty: raw(r2(t.plasterWallQ) + r2(t.ceilQ)), note: 'المحارة ' + m2(t.plasterWallQ) + ' + محارة السقف ' + m2(t.ceilQ) },
+        { key: 'floor', name: 'بلاط الأرضيات', unit: 'م²', qty: raw(r2(t.floorQ + t.skirtArea)), note: 'مساحة ' + m2(t.floorBase) + ' + هالك ' + raw(t.w.floor, 0) + '% + وزرة ' + m2(t.skirtArea) },
+        { key: 'wall', name: 'بلاط الحوائط', unit: 'م²', qty: raw(t.wallQ), note: 'المطبخ والحمام حتى ' + m1(num(s.wetH)) },
+    ];
+    const todoItems = [
+        { name: 'الخرسانة المسلحة', unit: 'م³', note: 'هتتحسب من أبعاد القطاعات اللي هتكتبها. لسه مش في التطبيق.' },
+        { name: 'حديد التسليح', unit: 'كجم', note: 'هيتحسب من أوزان الحديد لكل قطاع. لسه مش في التطبيق.' },
+    ];
+
+    const makayasaPanel = (
+        <div className="tk-panel">
+            <div className="tk-scope">
+                <div className="tk-scope-h">نطاق القياس</div>
+                <div className="tk-scope-grid">
+                    <div className="tk-fact"><span>الأوض</span><b>{rooms.length}</b></div>
+                    <div className="tk-fact"><span>المساحة</span><b>{fmt(t.area)} <i>م²</i></b></div>
+                    <div className="tk-fact"><span>محيط الحوائط</span><b>{fmt(t.per)} <i>م</i></b></div>
+                    <div className="tk-fact"><span>حوائط صافي</span><b>{fmt(t.net)} <i>م²</i></b></div>
+                    <div className="tk-fact"><span>الأسقف</span><b>{fmt(t.ceil)} <i>م²</i></b></div>
+                    <div className="tk-fact"><span>حوائط المباني</span><b>{fmt(t.brickLen)} <i>م</i></b></div>
+                </div>
+            </div>
+
+            <div className="tk-sub-h">بنود محسوبة دلوقتي</div>
+            <div className="tk-scope-list">
+                {scopeItems.map((it) => (
+                    <Link key={it.key} to="/sheet" className="tk-scope-row">
+                        <span className="tk-scope-name">{it.name}<em>{it.note}</em></span>
+                        <span className="tk-scope-qty"><b>{it.qty}</b><i>{it.unit}</i></span>
+                        <span className="tk-badge is-on">محسوب</span>
+                    </Link>
+                ))}
+            </div>
+
+            <div className="tk-sub-h">بنود لسه</div>
+            <div className="tk-scope-list">
+                {todoItems.map((it) => (
+                    <div key={it.name} className="tk-scope-row is-todo">
+                        <span className="tk-scope-name">{it.name}<em>{it.note}</em></span>
+                        <span className="tk-scope-qty"><b>—</b><i>{it.unit}</i></span>
+                        <span className="tk-badge">لسه</span>
+                    </div>
+                ))}
+            </div>
+            <Caption>الأرقام دي بتتحدث لوحدها من الأوض والإعدادات. دوس على أي بند محسوب تروح لمعادلته في شيت الحصر.</Caption>
+        </div>
+    );
+
+    const suppliersPanel = (
+        <div className="tk-panel">
+            <div className="tk-sup-add">
+                <div className="tk-sub-h">مورد جديد</div>
+                {supFields(supDraft, (k, v) => setSupDraft(Object.assign({}, supDraft, { [k]: v }) as Supplier))}
+                <div className="tk-sup-actions">
+                    <button type="button" className="tk-btn is-primary" onClick={addSupplier}>أضف مورد</button>
+                </div>
+                {supMsg ? <p className="tk-sup-msg">{supMsg}</p> : null}
+            </div>
+
+            {sup.length === 0 ? (
+                <div className="tk-empty">
+                    <b>لسه مفيش موردين</b>
+                    <span>السجل فاضي وانت اللي بتملاه. كل مورد بتضيفه بيفضل فيه: المورد، الشركة، المادة، الوحدة، السعر، التاريخ، واللينك.</span>
+                </div>
+            ) : (
+                <div className="tk-list">
+                    {sup.map((row, i) => {
+                        const open = openSup === row.id;
+                        const priced = num(row.price) > 0;
+                        const safeLink = /^https?:\/\//i.test(row.link.trim()) ? row.link.trim() : '';
+                        return (
+                            <div className={'tk-row' + (open ? ' is-open' : '')} key={row.id}>
+                                <button type="button" className="tk-row-head" aria-expanded={open} onClick={() => setOpenSup(open ? null : row.id)}>
+                                    <span className="tk-row-num">{i + 1}</span>
+                                    <span className="tk-row-name">{row.company || row.supplier || row.material || 'مورد'}</span>
+                                    <span className="tk-row-meta">
+                                        {row.material}
+                                        {priced ? <span className="tk-dot">·</span> : null}
+                                        {priced ? <b>{money(num(row.price))}</b> : null}
+                                        {priced && row.unit ? <span className="tk-sup-unit">{row.unit}</span> : null}
+                                    </span>
+                                    <Chev open={open} />
+                                </button>
+                                {open ? (
+                                    <div className="tk-row-body">
+                                        {supFields(row, (k, v) => setSupField(row.id, k, v))}
+                                        <div className="tk-row-foot">
+                                            {row.date ? <span>التاريخ <b>{row.date}</b></span> : null}
+                                            {safeLink ? (
+                                                <a className="tk-sup-link" href={safeLink} target="_blank" rel="noreferrer" dir="ltr">
+                                                    {safeLink.replace(/^https?:\/\//i, '').slice(0, 34)}
+                                                </a>
+                                            ) : null}
+                                            <button
+                                                type="button"
+                                                className="tk-del"
+                                                onClick={() => {
+                                                    setSupList(sup.filter((x) => x.id !== row.id));
+                                                    setOpenSup(null);
+                                                }}
+                                            >
+                                                امسح المورد
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : null}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+            <Caption>السجل ده بيتحفظ مع شغلك على جهازك، وبيدخل في كود الحفظ زي باقي الأرقام.</Caption>
+        </div>
+    );
+
     return (
         <FileCard lang="ar" dir="rtl">
             <Header
@@ -737,6 +993,11 @@ export function App() {
             ) : null}
 
             <div className="tk-app">
+            <nav className="tk-sections" aria-label="أقسام التطبيق">
+                <a href="#/" className={'tk-sec' + (isSheet ? ' is-on' : '')} aria-current={isSheet ? 'page' : undefined}>الشيت</a>
+                <a href="#/makayasa" className={'tk-sec' + (path === '/makayasa' ? ' is-on' : '')} aria-current={path === '/makayasa' ? 'page' : undefined}>المقايسة</a>
+                <a href="#/suppliers" className={'tk-sec' + (path === '/suppliers' ? ' is-on' : '')} aria-current={path === '/suppliers' ? 'page' : undefined}>الموردين</a>
+            </nav>
             <div className="tk-bar" role="status">
                 <div className="tk-stat"><span>المساحة</span><span className="tk-stat-v"><b>{fmt(t.area)}</b><i>م²</i></span></div>
                 <div className="tk-stat"><span>الطوب</span><span className="tk-stat-v"><b>{raw(t.bricks, 0)}</b><i>طوبة</i></span></div>
@@ -745,15 +1006,19 @@ export function App() {
                 </div>
             </div>
 
-            <nav className="tk-tabs" aria-label="أقسام الشيت">
-                <NavLink to="/" end className="tk-tab">الأوض<span className="tk-tab-n">{rooms.length}</span></NavLink>
-                <NavLink to="/settings" className="tk-tab">الإعدادات</NavLink>
-                <NavLink to="/sheet" className="tk-tab">شيت الحصر</NavLink>
-            </nav>
+            {isSheet ? (
+                <nav className="tk-tabs" aria-label="أقسام الشيت">
+                    <NavLink to="/" end className="tk-tab">الأوض<span className="tk-tab-n">{rooms.length}</span></NavLink>
+                    <NavLink to="/settings" className="tk-tab">الإعدادات</NavLink>
+                    <NavLink to="/sheet" className="tk-tab">شيت الحصر</NavLink>
+                </nav>
+            ) : null}
             <Routes>
                 <Route path="/" element={roomsPanel} />
                 <Route path="/settings" element={settingsPanel} />
                 <Route path="/sheet" element={sheetPanel} />
+                <Route path="/makayasa" element={makayasaPanel} />
+                <Route path="/suppliers" element={suppliersPanel} />
             </Routes>
             </div>
 

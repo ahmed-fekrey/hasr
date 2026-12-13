@@ -16,6 +16,10 @@ function usePath() {
     return path;
 }
 
+export function useCurrentPath() {
+    return usePath();
+}
+
 export function Routes({ children }: { children?: React.ReactNode }) {
     const path = usePath();
     const items = React.Children.toArray(children) as React.ReactElement<{ path: string; element: React.ReactNode }>[];
