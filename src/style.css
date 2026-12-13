@@ -353,3 +353,18 @@ body { background: var(--ds-page); }
 .tk-paste { flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--ds-hairline); background: var(--ds-background-1); color: var(--ds-ink-2); font: inherit; font-size: 12.5px; cursor: pointer; }
 .tk-field-hint { display: block; font-style: normal; font-size: 10.5px; color: var(--ds-ink-3); margin-top: 2px; }
 .tk-save-sup { width: 100%; margin-top: 4px; min-height: 48px; }
+
+/* ---------- أقسام الموردين + موردين احصرلى ---------- */
+.tk-chip-n { display: inline-block; margin-inline-start: 5px; font-size: 10.5px; font-weight: 700; opacity: .65; }
+.tk-chip.is-empty { opacity: .55; }
+.tk-sup-group { margin: 0 0 14px; }
+.tk-sup-group-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 2px 8px; }
+.tk-sup-group-h b { font-size: 13px; font-weight: 700; }
+.tk-sup-group-h span { font-size: 11px; color: var(--ds-ink-2); }
+.tk-sup-card.is-cat { background: var(--ds-background-1); border-style: dashed; }
+.tk-sup-badge.is-cat { background: var(--ds-muted); color: var(--ds-ink-2); }
+.tk-hint { margin: -8px 0 14px; font-size: 11px; line-height: 18px; color: var(--ds-ink-3); }
+.tk-pe { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tk-pe > span { font-size: 10.5px; color: var(--ds-ink-2); }
+.tk-pe .tk-tin { width: 100%; box-sizing: border-box; }
+.tk-price-edit .tk-price-del { margin: 0; align-self: flex-start; min-height: 30px; padding: 2px 0; font-size: 11.5px; }

@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+import { JSDOM, VirtualConsole } from 'jsdom';
+const html = fs.readFileSync('dist/index.html','utf8');
+const js = fs.readFileSync('dist/app.js','utf8');
+const vc = new VirtualConsole();
+vc.on('jsdomError', e => console.log('ERR', e.message));
+const dom = new JSDOM(html, { runScripts: 'outside-only', virtualConsole: vc, url: 'https://example.test/hasr/' });
+dom.window.localStorage.setItem('takeoff.v2', JSON.stringify({v:4, rooms:[], s:{}, p:{}, sup:[{id:'t1',supplier:'أ',company:'ب',material:'ج',unit:'م²',price:'185',date:'',link:'https://example.com'}]}));
+dom.window.location.hash = '#/suppliers';
+dom.window.eval(js);
+await new Promise(r=>setTimeout(r,800));
+const root = dom.window.document.getElementById('root');
+console.log('len', root.innerHTML.length);
+console.log(root.textContent.replace(/\s+/g,' ').slice(0,400));

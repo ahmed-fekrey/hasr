@@ -53,6 +53,25 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    /* catalog.json: network first so a new list reaches people, cache as the offline copy */
+    if (new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/catalog.json')) {
+        event.respondWith(
+            (async () => {
+                const cache = await caches.open(CACHE);
+                try {
+                    const fresh = await fetch(request);
+                    if (fresh && fresh.ok) cache.put(request, fresh.clone());
+                    return fresh;
+                } catch (err) {
+                    const hit = await cache.match(request);
+                    if (hit) return hit;
+                    throw err;
+                }
+            })()
+        );
+        return;
+    }
+
     /* assets are versioned by the build stamp in the page, so cache-first is safe */
     event.respondWith(
         (async () => {

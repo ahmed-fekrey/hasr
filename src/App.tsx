@@ -26,7 +26,7 @@ type SheetItem = {
 };
 type SupPrice = { id: string; material: string; unit: string; price: string; date: string };
 type Supplier = {
-    id: string; name: string; type: string; phone: string; place: string; link: string;
+    id: string; name: string; type: string; cat: string; phone: string; place: string; link: string;
     core: boolean; prices: SupPrice[];
 };
 type Store = { v: number; rooms: Room[]; s: Settings; p: Prices; sup: Supplier[] };
@@ -39,15 +39,85 @@ const DEFAULT_SETTINGS: Settings = {
 const DEFAULT_PRICES: Prices = { brick: '', mortar: '', plaster: '', ceiling: '', paint: '', putty: '', primer: '', floor: '', wall: '' };
 
 /* الموردين: سجل بيكتبه هو، مفيش أي بيانات جاهزة */
-const SUP_TYPES = ['أسمنت', 'حديد', 'بلاط', 'دهانات', 'كهربا'];
-const SUP_UNITS = ['م²', 'م³', 'شيكارة', 'طن', 'ألف طوبة', 'م.ط', 'لفة'];
-const SUP_FILTERS = [
-    { key: 'all', label: 'الكل' },
+/* أقسام الموردين: كل مورد لازم يكون في قسم واحد */
+const SUP_CATS = [
     { key: 'cement', label: 'أسمنت وحديد' },
-    { key: 'tiles', label: 'بلاط' },
-    { key: 'paint', label: 'دهانات' },
+    { key: 'sand', label: 'رمل وزلط' },
+    { key: 'brick', label: 'طوب' },
+    { key: 'tiles', label: 'بلاط وسيراميك' },
+    { key: 'plumb', label: 'سباكة' },
     { key: 'elec', label: 'كهربا' },
+    { key: 'paint', label: 'دهانات' },
+    { key: 'gypsum', label: 'جبس وأسقف' },
+    { key: 'insul', label: 'عزل' },
+    { key: 'tools', label: 'أدوات ومعدات' },
 ];
+const SUP_CAT_KEYS = SUP_CATS.map((c) => c.key);
+/* الموردين القدام كان عندهم «نوع» بدل القسم، بنحوّله هنا */
+const TYPE_TO_CAT: Record<string, string> = {
+    'أسمنت': 'cement', 'حديد': 'cement', 'رمل': 'sand', 'زلط': 'sand', 'طوب': 'brick',
+    'بلاط': 'tiles', 'سيراميك': 'tiles', 'سباكة': 'plumb', 'كهربا': 'elec', 'دهانات': 'paint',
+    'جبس': 'gypsum', 'عزل': 'insul', 'أدوات': 'tools', 'معدات': 'tools',
+};
+const catLabel = (key: string) => {
+    const hit = SUP_CATS.filter((c) => c.key === key)[0];
+    return hit ? hit.label : 'من غير قسم';
+};
+const normCat = (x: any) => {
+    const c = String((x && x.cat) || '');
+    if (SUP_CAT_KEYS.indexOf(c) !== -1) return c;
+    return TYPE_TO_CAT[String((x && x.type) || '')] || '';
+};
+const SUP_UNITS = ['م²', 'م³', 'شيكارة', 'طن', 'ألف طوبة', 'م.ط', 'لفة'];
+
+/* موردين احصرلى: قائمة ثابتة بتتحمّل من catalog.json في الريبو، مش بتتعدل من هنا */
+const CATALOG_KEY = 'takeoff.catalog';
+type CatalogEntry = {
+    id: string; name: string; cat: string; phone: string; place: string; link: string;
+    core: boolean; prices: SupPrice[]; fromCatalog: true;
+};
+function normCatalog(input: any): CatalogEntry[] {
+    const list = Array.isArray(input) ? input : (input && Array.isArray(input.suppliers) ? input.suppliers : []);
+    return list.filter((x: any) => x && typeof x === 'object').map((x: any, i: number) => {
+        const mats = Array.isArray(x.materials) ? x.materials : [];
+        const prices: SupPrice[] = mats.map((m: any, j: number) => ({
+            id: 'cp' + i + '-' + j,
+            material: String((m && m.material) || ''),
+            unit: String((m && m.unit) || ''),
+            price: String((m && m.price) || ''),
+            date: String((m && m.date) || ''),
+        }));
+        return {
+            id: 'cat-' + String(x.id || i),
+            name: String(x.name || ''),
+            cat: normCat(x),
+            phone: String(x.phone || ''),
+            place: String(x.place || ''),
+            link: String(x.link || ''),
+            core: false,
+            prices,
+            fromCatalog: true as true,
+        };
+    }).filter((x: CatalogEntry) => x.name.trim());
+}
+function readCatalogCache(): CatalogEntry[] {
+    try {
+        const raw = localStorage.getItem(CATALOG_KEY);
+        if (!raw) return [];
+        const obj = JSON.parse(raw);
+        return normCatalog(obj && obj.list ? obj.list : obj);
+    } catch (e) {
+        return [];
+    }
+}
+/* تحية حسب الوقت، عشان الرسالة ما تقولش «مساء الخير» الساعة ٨ الصبح */
+function hello(): string {
+    const h = new Date().getHours();
+    if (h >= 4 && h < 12) return 'صباح الخير';
+    if (h >= 12 && h < 18) return 'مساء الخير';
+    return 'مساء الخير';
+}
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
 function todayISO(): string {
@@ -66,7 +136,7 @@ function emptyPrice(): SupPrice {
     return { id: '', material: '', unit: '', price: '', date: todayISO() };
 }
 function emptySupplier(): Supplier {
-    return { id: '', name: '', type: '', phone: '', place: '', link: '', core: false, prices: [emptyPrice()] };
+    return { id: '', name: '', type: '', cat: '', phone: '', place: '', link: '', core: false, prices: [emptyPrice()] };
 }
 function normSupplier(x: any): Supplier {
     const raw = Array.isArray(x && x.prices) ? x.prices : null;
@@ -85,6 +155,7 @@ function normSupplier(x: any): Supplier {
         id: String((x && x.id) || ''),
         name: String((x && (x.name || x.company || x.supplier)) || ''),
         type: String((x && x.type) || ''),
+        cat: normCat(x),
         phone: String((x && x.phone) || ''),
         place: String((x && x.place) || ''),
         link: String((x && x.link) || ''),
@@ -452,6 +523,31 @@ export function App() {
     const [supQ, setSupQ] = useState('');
     const [supCat, setSupCat] = useState('all');
     const [supEditingId, setSupEditingId] = useState<string | null>(null);
+    const [catalog, setCatalog] = useState<CatalogEntry[]>(() => readCatalogCache());
+
+    /* موردين احصرلى بيتقروا من catalog.json، ولو مفيش نت بنكمل بالنسخة المحفوظة */
+    useEffect(() => {
+        let alive = true;
+        if (typeof fetch !== 'function') return () => { alive = false; };
+        fetch('./catalog.json', { cache: 'no-cache' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => {
+                if (!alive || !j) return;
+                const list = normCatalog(j);
+                setCatalog(list);
+                try {
+                    localStorage.setItem(CATALOG_KEY, JSON.stringify({ v: 1, list }));
+                } catch (e) {
+                    /* النسخة المحفوظة اختيارية */
+                }
+            })
+            .catch(() => {
+                /* من غير نت: بنكمل بالنسخة اللي في الجهاز */
+            });
+        return () => {
+            alive = false;
+        };
+    }, []);
 
     const setSupList = (next: Supplier[]) => patch({ sup: next });
     const setSupField = (id: string, key: keyof Supplier, value: string | boolean) =>
@@ -479,6 +575,10 @@ export function App() {
     const saveSupplier = () => {
         if (!supDraft.name.trim()) {
             setSupMsg('اكتب اسم المورد الأول.');
+            return;
+        }
+        if (!supDraft.cat) {
+            setSupMsg('اختار القسم الأول (أسمنت وحديد، طوب، سباكة...) عشان المورد يظهر في مكانه.');
             return;
         }
         const id = newId();
@@ -514,10 +614,10 @@ export function App() {
             setSaveMsg('الكود مش مظبوط. اتأكد إنك نسخته كله من غير ما ينقص حرف.');
             return;
         }
-        patch({ rooms: st.rooms, s: st.s, p: st.p });
+        patch({ rooms: st.rooms, s: st.s, p: st.p, sup: st.sup });
         setPaste('');
         setCode('');
-        setSaveMsg('تم الاسترجاع، كل الأرقام رجعت زي ما كانت.');
+        setSaveMsg('تم الاسترجاع، الأوض والأسعار والموردين رجعوا زي ما كانوا.');
     };
 
     const t = useMemo(() => totals(rooms, s), [rooms, s]);
@@ -984,30 +1084,78 @@ export function App() {
     );
 
     /* ---------- الموردين ---------- */
-    const supPriceCount = sup.reduce((a, s) => a + s.prices.filter((p) => p.material.trim() || num(p.price) > 0).length, 0);
+    const supRows: (Supplier & { fromCatalog?: boolean })[] = (catalog as any[]).concat(sup as any[]);
+    const priceCountOf = (list: any[]) =>
+        list.reduce((a: number, x: any) => a + x.prices.filter((p: SupPrice) => p.material.trim() || num(p.price) > 0).length, 0);
+    const supPriceCount = priceCountOf(supRows);
     const supQn = supQ.trim().toLowerCase();
-    const supShown = sup
-        .filter((s) => {
-            if (supCat === 'cement') return s.type === 'أسمنت' || s.type === 'حديد';
-            if (supCat === 'tiles') return s.type === 'بلاط';
-            if (supCat === 'paint') return s.type === 'دهانات';
-            if (supCat === 'elec') return s.type === 'كهربا';
-            return true;
-        })
-        .filter((s) => {
-            if (!supQn) return true;
-            const hay = (s.name + ' ' + s.type + ' ' + s.place + ' ' + s.prices.map((p) => p.material).join(' ')).toLowerCase();
-            return hay.indexOf(supQn) !== -1;
-        })
-        .slice()
-        .sort((a, b) => (b.core ? 1 : 0) - (a.core ? 1 : 0));
+    const catOf = (x: any) => (SUP_CAT_KEYS.indexOf(x.cat) !== -1 ? x.cat : 'none');
+    const matchesQ = (x: any) => {
+        if (!supQn) return true;
+        const hay = (x.name + ' ' + catLabel(x.cat) + ' ' + x.place + ' ' + x.prices.map((p: SupPrice) => p.material).join(' ')).toLowerCase();
+        return hay.indexOf(supQn) !== -1;
+    };
+    const supGroups = SUP_CATS.map((c) => ({ key: c.key, label: c.label, rows: supRows.filter((x) => catOf(x) === c.key) }))
+        .concat([{ key: 'none', label: 'من غير قسم', rows: supRows.filter((x) => catOf(x) === 'none') }])
+        .filter((g) => g.rows.length > 0)
+        .filter((g) => supCat === 'all' || supCat === g.key)
+        .map((g) => ({
+            key: g.key,
+            label: g.label,
+            count: g.rows.length,
+            rows: g.rows.filter(matchesQ).slice().sort((a, b) => (b.core ? 1 : 0) - (a.core ? 1 : 0)),
+        }));
+    const shownCount = supGroups.reduce((a, g) => a + g.rows.length, 0);
+
+    const supCard = (x: any) => {
+        const first = x.prices[0];
+        const link = safeUrl(x.link);
+        const sub = [first && first.material ? first.material : 'لسه مفيش مواد', catLabel(x.cat)].filter((v) => !!v).join(' · ');
+        return (
+            <div className={'tk-sup-card' + (x.fromCatalog ? ' is-cat' : '')} key={x.id}>
+                <div className="tk-sup-card-top">
+                    <div className="tk-sup-card-main">
+                        <a className="tk-sup-card-name" href={'#/suppliers/' + x.id}>{x.name || 'مورد'}</a>
+                        <div className="tk-sup-card-sub">{sub}</div>
+                        <div className="tk-sup-card-date">{first && first.date ? 'آخر تحديث ' + showDate(first.date) : ''}</div>
+                        {x.fromCatalog ? <span className="tk-sup-badge is-cat">موردين احصرلى</span> : x.core ? <span className="tk-sup-badge">أساسي</span> : null}
+                    </div>
+                    <div className="tk-sup-card-price">
+                        <b>{first && num(first.price) > 0 ? money(num(first.price)) : '—'}</b>
+                        <i>{first && first.unit ? 'ج.م / ' + first.unit : 'ج.م'}</i>
+                    </div>
+                </div>
+                <div className="tk-sup-card-actions">
+                    {link ? (
+                        <a className="tk-sup-open" href={link} target="_blank" rel="noreferrer">
+                            افتح الموقع
+                            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" focusable="false">
+                                <path d="M4.5 2.5h5v5M9.5 2.5 4 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                        </a>
+                    ) : (
+                        <span className="tk-sup-nolink">لسه مفيش لينك</span>
+                    )}
+                    {x.fromCatalog ? (
+                        <a className="tk-sup-edit2" href={'#/suppliers/' + x.id}>تفاصيل</a>
+                    ) : (
+                        <a className="tk-sup-edit2" href={'#/suppliers/' + x.id} onClick={() => setSupEditingId(x.id)}>تعديل</a>
+                    )}
+                </div>
+            </div>
+        );
+    };
 
     const supListPanel = (
         <div className="tk-panel">
             <div className="tk-scr-head">
                 <div className="tk-scr-titles">
                     <b>الموردين</b>
-                    <span>{sup.length} موردين · {supPriceCount} سعر</span>
+                    <span>
+                        {supRows.length === 0 ? '0 مورد' : supRows.length + ' ' + plural(supRows.length, 'مورد', 'موردين')}
+                        {' · ' + supPriceCount + ' ' + plural(supPriceCount, 'سعر', 'سعر')}
+                        {catalog.length > 0 ? ' · منهم ' + catalog.length + ' من احصرلى' : ''}
+                    </span>
                 </div>
                 <a className="tk-new" href="#/suppliers/new">+ جديد</a>
             </div>
@@ -1022,85 +1170,70 @@ export function App() {
                 />
             </div>
 
-            <div className="tk-chips" role="group" aria-label="نوع المورد">
-                {SUP_FILTERS.map((f) => (
-                    <button
-                        key={f.key}
-                        type="button"
-                        className={'tk-chip' + (supCat === f.key ? ' is-on' : '')}
-                        aria-pressed={supCat === f.key}
-                        onClick={() => setSupCat(f.key)}
-                    >
-                        {f.label}
-                    </button>
-                ))}
+            <div className="tk-chips" role="group" aria-label="أقسام الموردين">
+                <button
+                    type="button"
+                    className={'tk-chip' + (supCat === 'all' ? ' is-on' : '')}
+                    aria-pressed={supCat === 'all'}
+                    onClick={() => setSupCat('all')}
+                >
+                    الكل<span className="tk-chip-n">{supRows.length}</span>
+                </button>
+                {SUP_CATS.map((c) => {
+                    const n = supRows.filter((x) => catOf(x) === c.key).length;
+                    return (
+                        <button
+                            key={c.key}
+                            type="button"
+                            className={'tk-chip' + (supCat === c.key ? ' is-on' : '') + (n === 0 ? ' is-empty' : '')}
+                            aria-pressed={supCat === c.key}
+                            onClick={() => setSupCat(c.key)}
+                        >
+                            {c.label}
+                            {n > 0 ? <span className="tk-chip-n">{n}</span> : null}
+                        </button>
+                    );
+                })}
             </div>
 
-            {sup.length === 0 ? (
+            {supRows.length === 0 ? (
                 <div className="tk-empty">
                     <b>لسه مفيش موردين</b>
-                    <span>ضيف أول مورد: اسمه، المادة وسعرها، ولينك موقعه. بعدها هتلاقي كل مورد بسعره وزرار «افتح الموقع» جاهزين.</span>
+                    <span>ضيف أول مورد: اسمه، القسم، المادة وسعرها، ولينك موقعه. بعدها هتلاقي كل مورد بسعره وزرار «افتح الموقع» جاهزين.</span>
                     <a className="tk-btn is-primary" href="#/suppliers/new">ضيف مورد</a>
                 </div>
-            ) : supShown.length === 0 ? (
+            ) : shownCount === 0 ? (
                 <div className="tk-empty">
                     <b>مفيش نتايج</b>
-                    <span>مفيش مورد مطابق للبحث أو النوع اللي مختاره.</span>
+                    <span>{supQn ? 'مفيش مورد مطابق للبحث في القسم ده.' : 'لسه مفيش موردين في القسم ده.'}</span>
                 </div>
             ) : (
-                supShown.map((s) => {
-                    const first = s.prices[0];
-                    const link = safeUrl(s.link);
-                    const sub = [first && first.material ? first.material : 'لسه مفيش مواد', s.type].filter((x) => !!x).join(' · ');
-                    return (
-                        <div className="tk-sup-card" key={s.id}>
-                            <div className="tk-sup-card-top">
-                                <div className="tk-sup-card-main">
-                                    <a className="tk-sup-card-name" href={'#/suppliers/' + s.id}>{s.name || 'مورد'}</a>
-                                    <div className="tk-sup-card-sub">{sub}</div>
-                                    <div className="tk-sup-card-date">{first && first.date ? 'آخر تحديث ' + showDate(first.date) : ''}</div>
-                                    {s.core ? <span className="tk-sup-badge">أساسي</span> : null}
-                                </div>
-                                <div className="tk-sup-card-price">
-                                    <b>{first && num(first.price) > 0 ? money(num(first.price)) : '—'}</b>
-                                    <i>{first && first.unit ? 'ج.م / ' + first.unit : 'ج.م'}</i>
-                                </div>
-                            </div>
-                            <div className="tk-sup-card-actions">
-                                {link ? (
-                                    <a className="tk-sup-open" href={link} target="_blank" rel="noreferrer">
-                                        افتح الموقع
-                                        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" focusable="false">
-                                            <path d="M4.5 2.5h5v5M9.5 2.5 4 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                                        </svg>
-                                    </a>
-                                ) : (
-                                    <span className="tk-sup-nolink">لسه مفيش لينك</span>
-                                )}
-                                <a
-                                    className="tk-sup-edit2"
-                                    href={'#/suppliers/' + s.id}
-                                    onClick={() => setSupEditingId(s.id)}
-                                >
-                                    تعديل
-                                </a>
-                            </div>
+                supGroups.map((g) => (
+                    <div className="tk-sup-group" key={g.key}>
+                        <div className="tk-sup-group-h">
+                            <b>{g.label}</b>
+                            <span>{g.rows.length} {plural(g.rows.length, 'مورد', 'موردين')}</span>
                         </div>
-                    );
-                })
+                        {g.rows.map((x) => supCard(x))}
+                    </div>
+                ))
             )}
-            <Caption>الأسعار دي اللي انت سجلتها بنفسك. اضغط على اسم المورد تشوف قائمة أسعاره وتعدلها.</Caption>
+            <Caption>«موردين احصرلى» قائمة ثابتة مننا، مش بتتعدل من جهازك. اللي انت بتضيفه بنفسك بيتحفظ على جهازك.</Caption>
         </div>
     );
 
-    const supDetailPanel = (s: Supplier) => {
-        const editing = supEditingId === s.id;
+    const supDetailPanel = (s: Supplier & { fromCatalog?: boolean }) => {
+        const ro = !!s.fromCatalog;
+        const editing = !ro && supEditingId === s.id;
         const link = safeUrl(s.link);
         const wa = waNumber(s.phone);
-        const sub = [s.type, s.place].filter((x) => !!x).join(' · ');
+        const sub = [catLabel(s.cat), s.place].filter((x) => !!x).join(' · ');
         const mats = s.prices.filter((p) => p.material.trim()).map((p) => p.material).join('، ');
-        const askMsg = 'مساء الخير، عايز أعرف سعر النهاردة' + (mats ? ': ' + mats : ' للأسعار اللي عندكم') + '. شكرًا.';
+        const askMsg = hello() + '، عايز أعرف سعر النهاردة' + (mats ? ': ' + mats : ' للأسعار اللي عندكم') + '. شكرًا.';
+        const hiMsg = hello() + '، عايز أستفسر عن الأسعار اللي عندكم. شكرًا.';
         const waLink = wa ? 'https://wa.me/' + wa + '?text=' + encodeURIComponent(askMsg) : '';
+        const waChat = wa ? 'https://wa.me/' + wa + '?text=' + encodeURIComponent(hiMsg) : '';
+        const priceN = s.prices.filter((p) => p.material.trim()).length;
         return (
             <div className="tk-panel">
                 <div className="tk-scr-head">
@@ -1109,7 +1242,7 @@ export function App() {
                         <b>{s.name || 'مورد'}</b>
                         <span>{sub || 'مورد'}</span>
                     </div>
-                    {s.core ? <span className="tk-sup-badge">أساسي</span> : null}
+                    {ro ? <span className="tk-sup-badge is-cat">موردين احصرلى</span> : s.core ? <span className="tk-sup-badge">أساسي</span> : null}
                 </div>
 
                 <div className="tk-sup-actions3">
@@ -1119,41 +1252,54 @@ export function App() {
                         <span className="is-off">افتح الموقع</span>
                     )}
                     {s.phone ? <a href={'tel:' + s.phone.replace(/\s/g, '')}>اتصال</a> : <span className="is-off">اتصال</span>}
-                    {wa ? <a href={waLink} target="_blank" rel="noreferrer">واتساب</a> : <span className="is-off">واتساب</span>}
+                    {wa ? <a href={waChat} target="_blank" rel="noreferrer">واتساب</a> : <span className="is-off">واتساب</span>}
                 </div>
+                {s.phone ? null : (
+                    <div className="tk-hint">مفيش رقم مورد هنا، عشان كده اتصال وواتساب مقفولين. ضيف الرقم من «تعديل».</div>
+                )}
 
-                <div className="tk-sub-h">قائمة الأسعار{s.prices.length ? ' · ' + s.prices.length + ' مواد' : ''}</div>
+                <div className="tk-sub-h">
+                    قائمة الأسعار
+                    {priceN ? ' · ' + priceN + ' ' + plural(priceN, 'مادة', 'مواد') : ''}
+                </div>
                 <div className="tk-sup-prices">
                     {s.prices.length === 0 ? <Caption>لسه مفيش أسعار. اضغط «حدّث الأسعار» وزود أول مادة.</Caption> : null}
                     {s.prices.map((p) => (
                         <div className="tk-price-line" key={p.id}>
                             {editing ? (
-                                <>
-                                    <div className="tk-price-edit">
-                                        <input
-                                            className="tk-tin"
-                                            value={p.material}
-                                            placeholder="المادة"
-                                            aria-label="المادة"
-                                            onChange={(e) => setSupPriceField(s.id, p.id, 'material', e.target.value)}
-                                        />
-                                        <div className="tk-price-edit-2">
+                                <div className="tk-price-edit">
+                                    <input
+                                        className="tk-tin"
+                                        value={p.material}
+                                        placeholder="المادة"
+                                        aria-label="المادة"
+                                        onChange={(e) => setSupPriceField(s.id, p.id, 'material', e.target.value)}
+                                    />
+                                    <div className="tk-price-edit-2">
+                                        <label className="tk-pe">
+                                            <span>السعر</span>
                                             <input
                                                 className="tk-tin"
                                                 dir="ltr"
                                                 inputMode="decimal"
                                                 value={p.price}
-                                                placeholder="السعر"
+                                                placeholder="0"
                                                 aria-label="السعر"
                                                 onChange={(e) => setSupPriceField(s.id, p.id, 'price', e.target.value)}
                                             />
+                                        </label>
+                                        <label className="tk-pe">
+                                            <span>الوحدة</span>
                                             <input
                                                 className="tk-tin"
                                                 value={p.unit}
-                                                placeholder="الوحدة"
+                                                placeholder="م²"
                                                 aria-label="الوحدة"
                                                 onChange={(e) => setSupPriceField(s.id, p.id, 'unit', e.target.value)}
                                             />
+                                        </label>
+                                        <label className="tk-pe">
+                                            <span>تاريخ السعر</span>
                                             <input
                                                 className="tk-tin"
                                                 type="date"
@@ -1162,10 +1308,10 @@ export function App() {
                                                 aria-label="تاريخ السعر"
                                                 onChange={(e) => setSupPriceField(s.id, p.id, 'date', e.target.value)}
                                             />
-                                        </div>
+                                        </label>
                                     </div>
-                                    <button type="button" className="tk-del" onClick={() => delSupPriceLine(s.id, p.id)}>امسح</button>
-                                </>
+                                    <button type="button" className="tk-del tk-price-del" onClick={() => delSupPriceLine(s.id, p.id)}>امسح المادة</button>
+                                </div>
                             ) : (
                                 <>
                                     <div className="tk-price-line-main">
@@ -1186,9 +1332,11 @@ export function App() {
                 </div>
 
                 <div className="tk-actions">
-                    <button type="button" className="tk-btn is-primary" onClick={() => setSupEditingId(editing ? null : s.id)}>
-                        {editing ? 'خلصت' : 'حدّث الأسعار'}
-                    </button>
+                    {ro ? null : (
+                        <button type="button" className="tk-btn is-primary" onClick={() => setSupEditingId(editing ? null : s.id)}>
+                            {editing ? 'خلصت' : 'حدّث الأسعار'}
+                        </button>
+                    )}
                     {wa ? (
                         <a className="tk-btn" href={waLink} target="_blank" rel="noreferrer">اطلب سعر النهاردة</a>
                     ) : (
@@ -1196,24 +1344,30 @@ export function App() {
                     )}
                 </div>
                 <div className="tk-info-box">
-                    «حدّث الأسعار» بيخليك تعدل السعر والتاريخ لكل مادة. «اطلب سعر النهاردة» بيفتح واتساب للمورد برسالة جاهزة، وانت اللي بتبعتها.
+                    {ro
+                        ? 'ده مورد من قائمة «موردين احصرلى» الثابتة: الأسعار دي بتتحدث من عندنا، مش بتتعدل من جهازك. لو سعرك مختلف، ضيف موردك انت من «+ جديد».'
+                        : '«حدّث الأسعار» بيخليك تعدل السعر والتاريخ لكل مادة. «اطلب سعر النهاردة» بيفتح واتساب للمورد برسالة جاهزة، وانت اللي بتبعتها.'}
                 </div>
 
                 <div className="tk-sub-h">بيانات المورد</div>
                 {editing ? (
                     <div className="tk-sup-form tk-sup-info-box">
                         <Txt label="اسم المورد" value={s.name} onChange={(v) => setSupField(s.id, 'name', v)} />
-                        <div className="tk-chips tk-chips-flat">
-                            {SUP_TYPES.map((tp) => (
-                                <button
-                                    key={tp}
-                                    type="button"
-                                    className={'tk-chip' + (s.type === tp ? ' is-on' : '')}
-                                    onClick={() => setSupField(s.id, 'type', tp)}
-                                >
-                                    {tp}
-                                </button>
-                            ))}
+                        <div className="tk-field">
+                            <span className="tk-field-label">القسم</span>
+                            <div className="tk-chips tk-chips-flat">
+                                {SUP_CATS.map((c) => (
+                                    <button
+                                        key={c.key}
+                                        type="button"
+                                        className={'tk-chip' + (s.cat === c.key ? ' is-on' : '')}
+                                        aria-pressed={s.cat === c.key}
+                                        onClick={() => setSupField(s.id, 'cat', c.key)}
+                                    >
+                                        {c.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                         <div className="tk-grid2">
                             <Txt label="التليفون" value={s.phone} onChange={(v) => setSupField(s.id, 'phone', v)} dir="ltr" inputMode="tel" placeholder="0100 123 4567" />
@@ -1249,10 +1403,10 @@ export function App() {
                         <div className="tk-sup-info-row"><span>التليفون</span><b dir="ltr">{s.phone || '—'}</b></div>
                         <div className="tk-sup-info-row"><span>المكان</span><b>{s.place || '—'}</b></div>
                         <div className="tk-sup-info-row"><span>اللينك</span><b dir="ltr">{s.link ? s.link.replace(/^https?:\/\//i, '') : '—'}</b></div>
-                        <div className="tk-sup-info-row"><span>النوع</span><b>{s.type || '—'}</b></div>
+                        <div className="tk-sup-info-row"><span>القسم</span><b>{catLabel(s.cat)}</b></div>
                         <div className="tk-sup-info-row">
-                            <span>مورد أساسي</span>
-                            {s.core ? <span className="tk-sup-badge">مثبت في القائمة</span> : <b>لا</b>}
+                            <span>{ro ? 'المصدر' : 'مورد أساسي'}</span>
+                            {ro ? <span className="tk-sup-badge is-cat">موردين احصرلى</span> : s.core ? <span className="tk-sup-badge">مثبت في القائمة</span> : <b>لا</b>}
                         </div>
                     </div>
                 )}
@@ -1278,23 +1432,24 @@ export function App() {
 
             <div className="tk-sup-form">
                 <div className="tk-field">
-                    <span className="tk-field-label">النوع</span>
+                    <span className="tk-field-label">القسم <em className="tk-field-hint">مطلوب</em></span>
                     <div className="tk-chips tk-chips-flat">
-                        {SUP_TYPES.map((tp) => (
+                        {SUP_CATS.map((c) => (
                             <button
-                                key={tp}
+                                key={c.key}
                                 type="button"
-                                className={'tk-chip' + (supDraft.type === tp ? ' is-on' : '')}
-                                aria-pressed={supDraft.type === tp}
-                                onClick={() => setDraft('type', tp)}
+                                className={'tk-chip' + (supDraft.cat === c.key ? ' is-on' : '')}
+                                aria-pressed={supDraft.cat === c.key}
+                                onClick={() => setDraft('cat', c.key)}
                             >
-                                {tp}
+                                {c.label}
                             </button>
                         ))}
                     </div>
                 </div>
 
                 <Txt label="اسم المورد" value={supDraft.name} onChange={(v) => setDraft('name', v)} placeholder="اسم الشركة أو المكتب" />
+                <Txt label="التليفون (اختياري)" value={supDraft.phone} onChange={(v) => setDraft('phone', v)} dir="ltr" inputMode="tel" placeholder="0100 123 4567" />
                 <Txt label="المادة" value={supDraft.prices[0].material} onChange={(v) => setDraftPrice('material', v)} placeholder="سيراميك أرضيات 60×60" />
 
                 <div className="tk-field">
@@ -1346,7 +1501,9 @@ export function App() {
 
     const supNew = path === '/suppliers/new';
     const supDetailId = path.indexOf('/suppliers/') === 0 ? path.slice('/suppliers/'.length) : '';
-    const supCurrent = !supNew && supDetailId ? sup.find((x) => x.id === supDetailId) || null : null;
+    const supCurrent: (Supplier & { fromCatalog?: boolean }) | null = !supNew && supDetailId
+        ? (sup.find((x) => x.id === supDetailId) || (catalog.find((x) => x.id === supDetailId) as any) || null)
+        : null;
     const isSupRoute = path.indexOf('/suppliers') === 0;
 
     return (
