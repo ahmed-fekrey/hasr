@@ -369,3 +369,16 @@ body { background: var(--ds-page); }
 .tk-pe .tk-tin { width: 100%; box-sizing: border-box; }
 .tk-price-edit .tk-price-del { margin: 0; align-self: flex-start; min-height: 30px; padding: 2px 0; font-size: 11.5px; }
 .tk-scr-head .tk-sup-badge { white-space: nowrap; }
+
+/* ---------- الرئيسية ---------- */
+.tk-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tk-tile {
+    display: flex; flex-direction: column; gap: 4px; min-height: 116px; padding: 14px;
+    border: 1px solid var(--ds-hairline); border-radius: 16px; background: var(--ds-background-1);
+    text-decoration: none; color: var(--ds-ink);
+}
+.tk-tile b { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.tk-tile b i { font-style: normal; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--ds-muted); color: var(--ds-ink-2); }
+.tk-tile span { font-size: 11.5px; line-height: 17px; color: var(--ds-ink-2); }
+.tk-tile em { margin-top: auto; font-style: normal; font-size: 11px; color: var(--ds-ink-3); }
+.tk-tile.is-soon { background: var(--ds-muted); border-style: dashed; color: var(--ds-ink-2); }

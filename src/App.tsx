@@ -493,7 +493,7 @@ export function App() {
     const [note, setNote] = useState('');
     const { canInstall, install } = useInstallPrompt();
     const path = useCurrentPath();
-    const isSheet = path === '/' || path === '/settings' || path === '/sheet';
+    const isSheet = path === '/rooms' || path === '/settings' || path === '/sheet';
 
 
     useEffect(() => {
@@ -1499,6 +1499,60 @@ export function App() {
         </div>
     );
 
+    /* ---------- الرئيسية ---------- */
+    const homePanel = (
+        <div className="tk-panel">
+            <div className="tk-scr-head">
+                <div className="tk-scr-titles">
+                    <b>ابدأ من هنا</b>
+                    <span>اختار القسم اللي انت فيه</span>
+                </div>
+            </div>
+            <div className="tk-tiles">
+                <a className="tk-tile" href="#/rooms">
+                    <b>الشيت</b>
+                    <span>مقاسات الأوض وشيت الحصر</span>
+                    <em>{rooms.length} أوضة · {fmt(t.area)} م²</em>
+                </a>
+                <a className="tk-tile" href="#/makayasa">
+                    <b>المقايسة</b>
+                    <span>البنود المحسوبة والبنود اللي لسه</span>
+                    <em>{scopeItems.length} بند محسوب</em>
+                </a>
+                <a className="tk-tile" href="#/suppliers">
+                    <b>الموردين</b>
+                    <span>موردينك وأسعارهم</span>
+                    <em>{supRows.length === 0 ? 'لسه مفيش موردين' : supRows.length + ' ' + plural(supRows.length, 'مورد', 'موردين')}</em>
+                </a>
+                <a className="tk-tile is-soon" href="#/sanayeya">
+                    <b>الصنايعية<i>قريبًا</i></b>
+                    <span>الصنايعي وشغله ورقمه</span>
+                    <em>لسه بنجهزه</em>
+                </a>
+            </div>
+            <Caption>الأرقام اللي فوق بتتحدث لوحدها من الأوض والإعدادات. كل حاجة بتتحفظ على جهازك.</Caption>
+        </div>
+    );
+
+    /* ---------- الصنايعية (قريبًا) ---------- */
+    const sanayeyaPanel = (
+        <div className="tk-panel">
+            <div className="tk-scr-head">
+                <a className="tk-back" href="#/" aria-label="رجوع">›</a>
+                <div className="tk-scr-titles">
+                    <b>الصنايعية</b>
+                    <span>لسه في الطريق</span>
+                </div>
+                <span className="tk-badge">قريبًا</span>
+            </div>
+            <div className="tk-empty">
+                <b>الصنايعية لسه مش جاهزين</b>
+                <span>هنحط هنا الصنايعية اللي بتتعامل معاهم: الاسم، الشغل، ورقم التليفون. لسه بنجهزه.</span>
+                <a className="tk-btn is-primary" href="#/suppliers">روح للموردين</a>
+            </div>
+        </div>
+    );
+
     const supNew = path === '/suppliers/new';
     const supDetailId = path.indexOf('/suppliers/') === 0 ? path.slice('/suppliers/'.length) : '';
     const supCurrent: (Supplier & { fromCatalog?: boolean }) | null = !supNew && supDetailId
@@ -1527,9 +1581,11 @@ export function App() {
 
             <div className="tk-app">
             <nav className="tk-sections" aria-label="أقسام التطبيق">
-                <a href="#/" className={'tk-sec' + (isSheet ? ' is-on' : '')} aria-current={isSheet ? 'page' : undefined}>الشيت</a>
+                <a href="#/" className={'tk-sec' + (path === '/' ? ' is-on' : '')} aria-current={path === '/' ? 'page' : undefined}>الرئيسية</a>
+                <a href="#/rooms" className={'tk-sec' + (isSheet ? ' is-on' : '')} aria-current={isSheet ? 'page' : undefined}>الشيت</a>
                 <a href="#/makayasa" className={'tk-sec' + (path === '/makayasa' ? ' is-on' : '')} aria-current={path === '/makayasa' ? 'page' : undefined}>المقايسة</a>
                 <a href="#/suppliers" className={'tk-sec' + (isSupRoute ? ' is-on' : '')} aria-current={isSupRoute ? 'page' : undefined}>الموردين</a>
+                <a href="#/sanayeya" className={'tk-sec' + (path === '/sanayeya' ? ' is-on' : '')} aria-current={path === '/sanayeya' ? 'page' : undefined}>الصنايعية</a>
             </nav>
             {isSupRoute ? null : (
                 <div className="tk-bar" role="status">
@@ -1543,17 +1599,19 @@ export function App() {
 
             {isSheet ? (
                 <nav className="tk-tabs" aria-label="أقسام الشيت">
-                    <NavLink to="/" end className="tk-tab">الأوض<span className="tk-tab-n">{rooms.length}</span></NavLink>
+                    <NavLink to="/rooms" end className="tk-tab">الأوض<span className="tk-tab-n">{rooms.length}</span></NavLink>
                     <NavLink to="/settings" className="tk-tab">الإعدادات</NavLink>
                     <NavLink to="/sheet" className="tk-tab">شيت الحصر</NavLink>
                 </nav>
             ) : null}
             {supNew ? supAddPanel : supCurrent ? supDetailPanel(supCurrent) : (
                 <Routes>
-                    <Route path="/" element={roomsPanel} />
+                    <Route path="/" element={homePanel} />
+                    <Route path="/rooms" element={roomsPanel} />
                     <Route path="/settings" element={settingsPanel} />
                     <Route path="/sheet" element={sheetPanel} />
                     <Route path="/makayasa" element={makayasaPanel} />
+                    <Route path="/sanayeya" element={sanayeyaPanel} />
                     <Route path="/suppliers" element={supListPanel} />
                 </Routes>
             )}
