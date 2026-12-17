@@ -1613,6 +1613,7 @@ export function App() {
                     <Route path="/makayasa" element={makayasaPanel} />
                     <Route path="/sanayeya" element={sanayeyaPanel} />
                     <Route path="/suppliers" element={supListPanel} />
+                    <Route path="*" element={homePanel} />
                 </Routes>
             )}
             </div>
