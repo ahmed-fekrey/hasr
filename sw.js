@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     /* catalog.json: network first so a new list reaches people, cache as the offline copy */
-    if (new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/catalog.json') || new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/finishing.json')) {
+    if (new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/catalog.json')) {
         event.respondWith(
             (async () => {
                 const cache = await caches.open(CACHE);

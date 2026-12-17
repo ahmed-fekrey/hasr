@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 rm -rf dist
 mkdir -p dist
 npx esbuild src/main.tsx --bundle --minify --outdir=dist --entry-names=app --loader:.tsx=tsx --jsx=automatic --define:process.env.NODE_ENV='"production"'
-cp index.html manifest.json manifest.webmanifest sw.js catalog.json finishing.json dist/
+cp index.html manifest.json manifest.webmanifest sw.js catalog.json dist/
 cp -r icons dist/
 BUILD=$(date +%Y%m%d%H%M%S)
 sed -i "s/__BUILD__/$BUILD/g" dist/sw.js

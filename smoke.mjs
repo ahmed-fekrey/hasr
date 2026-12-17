@@ -31,7 +31,7 @@ async function mount(hash, seed, catalog) {
   return text;
 }
 
-for (const h of ['#/', '#/rooms', '#/makayasa', '#/suppliers', '#/settings', '#/sheet', '#/sanayeya', '#/finishing', '#/suppliers/new']) await mount(h);
+for (const h of ['#/', '#/rooms', '#/makayasa', '#/suppliers', '#/settings', '#/sheet', '#/sanayeya', '#/suppliers/new']) await mount(h);
 await mount('#/suppliers', { v: 4, rooms: [ROOM], s: {}, p: {}, sup: SUP });
 const det = await mount('#/suppliers/s1', { v: 4, rooms: [ROOM], s: {}, p: {}, sup: SUP }, CAT);
 const want = ['قائمة الأسعار', 'افتح الموقع', 'واتساب', 'اتصال', '185', 'مورد أساسي'];
@@ -44,24 +44,3 @@ for (const w of ['موردين احصرلى', 'أسمنت بورتلاندي', '
 
 const home = await mount('#/', { v: 4, rooms: [ROOM], s: {}, p: {}, sup: SUP });
 for (const w of ['الشيت', 'المقايسة', 'الموردين', 'الصنايعية', 'قريبًا', 'ابدأ من هنا']) console.log((home.indexOf(w) !== -1 ? 'OK   ' : 'MISS ') + w);
-
-const FIN = { title: 'تشطيب', priceLabel: 'أسعار ١٢ ديسمبر ٢٠٢٦', priceDate: '2026-12-12', trades: [{ key: 'paint', name: 'دهانات', items: [{ id: 'paint-8', name: 'دهان بلاستيك', basis: 'مساحة الحوائط', unit: 'م²', price: 163, waste: 8 }] }], excluded: ['تكييف سبليت'] };
-async function mountFin(hash, seed, fin) {
-  const errors = [];
-  const vc = new VirtualConsole();
-  vc.on('jsdomError', e => errors.push(String(e && e.message || e)));
-  const dom = new JSDOM(html, { runScripts: 'outside-only', virtualConsole: vc, url: 'https://example.test/hasr/' });
-  if (seed) dom.window.localStorage.setItem('takeoff.v2', JSON.stringify(seed));
-  dom.window.localStorage.setItem('takeoff.finishing', JSON.stringify(fin));
-  dom.window.location.hash = hash;
-  try { dom.window.eval(js); } catch (e) { errors.push('eval: ' + e.message); }
-  await new Promise(r => setTimeout(r, 700));
-  const root = dom.window.document.getElementById('root');
-  const text = root ? root.textContent.replace(/\s+/g, ' ') : '';
-  console.log('---', hash, 'errors=' + JSON.stringify(errors.slice(0,2)), 'len=' + (root ? root.innerHTML.length : -1));
-  console.log('text:', text.slice(0, 260));
-  dom.window.close();
-  return text;
-}
-const finSeeded = await mountFin('#/finishing', { v: 4, rooms: [ROOM], s: {}, p: {}, sup: SUP, fin: { 'paint-8': '20' } }, FIN);
-for (const w of ['دهانات', 'دهان بلاستيك', '163', '3,260', 'أسعار ١٢ ديسمبر ٢٠٢٦', 'بنود مش داخلة']) console.log((finSeeded.indexOf(w) !== -1 ? 'OK   ' : 'MISS ') + w);
