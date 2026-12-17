@@ -29,7 +29,7 @@ type Supplier = {
     id: string; name: string; type: string; cat: string; phone: string; place: string; link: string;
     core: boolean; prices: SupPrice[];
 };
-type Store = { v: number; rooms: Room[]; s: Settings; p: Prices; sup: Supplier[] };
+type Store = { v: number; rooms: Room[]; s: Settings; p: Prices; sup: Supplier[]; fin: Record<string, string> };
 
 const DEFAULT_SETTINGS: Settings = {
     h: '3.00', thick: '0.12', brickLen: '', shared: '0', bl: '25', bw: '12', bh: '6', joint: '1.0',
@@ -110,6 +110,47 @@ function readCatalogCache(): CatalogEntry[] {
         return [];
     }
 }
+/* تشطيب: بنود وأسعار من صفحة شطبلي، بتتحمّل من finishing.json */
+const FIN_KEY = 'takeoff.finishing';
+type FinItem = { id: string; name: string; basis: string; unit: string; price: number; waste: number };
+type FinTrade = { key: string; name: string; items: FinItem[] };
+type FinData = { title: string; priceLabel: string; priceDate: string; trades: FinTrade[]; excluded: string[] };
+function normFinData(input: any): FinData | null {
+    if (!input || !Array.isArray(input.trades)) return null;
+    const trades: FinTrade[] = input.trades
+        .filter((t: any) => t && Array.isArray(t.items))
+        .map((t: any) => ({
+            key: String(t.key || ''),
+            name: String(t.name || ''),
+            items: t.items.filter((i: any) => i && i.name).map((i: any) => ({
+                id: String(i.id || ''),
+                name: String(i.name || ''),
+                basis: String(i.basis || ''),
+                unit: String(i.unit || ''),
+                price: Number(i.price) || 0,
+                waste: Number(i.waste) || 0,
+            })),
+        }))
+        .filter((t: FinTrade) => t.items.length > 0);
+    if (!trades.length) return null;
+    return {
+        title: String(input.title || 'تشطيب'),
+        priceLabel: String(input.priceLabel || ''),
+        priceDate: String(input.priceDate || ''),
+        trades,
+        excluded: Array.isArray(input.excluded) ? input.excluded.map((x: any) => String(x)) : [],
+    };
+}
+function readFinCache(): FinData | null {
+    try {
+        const raw = localStorage.getItem(FIN_KEY);
+        if (!raw) return null;
+        return normFinData(JSON.parse(raw));
+    } catch (e) {
+        return null;
+    }
+}
+
 /* تحية حسب الوقت، عشان الرسالة ما تقولش «مساء الخير» الساعة ٨ الصبح */
 function hello(): string {
     const h = new Date().getHours();
@@ -209,7 +250,7 @@ const DEFAULT_ROOMS: Room[] = [
     room('حمام', 'حمام', '2.40', '1.80'),
     room('طرقة', 'طرقة', '4.00', '1.20'),
 ];
-const INITIAL: Store = { v: 4, rooms: DEFAULT_ROOMS, s: DEFAULT_SETTINGS, p: DEFAULT_PRICES, sup: [] };
+const INITIAL: Store = { v: 4, rooms: DEFAULT_ROOMS, s: DEFAULT_SETTINGS, p: DEFAULT_PRICES, sup: [], fin: {} };
 
 /* ---------- numbers ---------- */
 function norm(input: string): string {
@@ -258,7 +299,7 @@ const b64u = {
 };
 
 async function packState(store: Store): Promise<string> {
-    const bytes = new TextEncoder().encode(JSON.stringify({ v: 4, rooms: store.rooms, s: store.s, p: store.p, sup: store.sup || [] }));
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 4, rooms: store.rooms, s: store.s, p: store.p, sup: store.sup || [], fin: store.fin || {} }));
     const CS = (window as any).CompressionStream;
     if (typeof CS === 'function') {
         try {
@@ -287,7 +328,7 @@ async function unpackState(code: string): Promise<Store | null> {
     try {
         const obj = JSON.parse(new TextDecoder().decode(bytes));
         if (!obj || !Array.isArray(obj.rooms) || !obj.s || !obj.p) return null;
-        return { v: 4, rooms: obj.rooms as Room[], s: normSettings(obj.s), p: Object.assign({}, DEFAULT_PRICES, obj.p || {}) as Prices, sup: normSuppliers(obj.sup) };
+        return { v: 4, rooms: obj.rooms as Room[], s: normSettings(obj.s), p: Object.assign({}, DEFAULT_PRICES, obj.p || {}) as Prices, sup: normSuppliers(obj.sup), fin: (obj.fin && typeof obj.fin === 'object' ? obj.fin : {}) as Record<string, string> };
     } catch (e) { return null; }
 }
 
@@ -518,6 +559,34 @@ export function App() {
         patch({ rooms: rooms.map((r) => (r.id === id ? (Object.assign({}, r, { [key]: value }) as Room) : r)) });
 
     const sup: Supplier[] = normSuppliers(store && store.sup);
+    const fin: Record<string, string> = (store && store.fin && typeof store.fin === 'object') ? store.fin : {};
+    const setFin = (id: string, value: string) => patch({ fin: Object.assign({}, fin, { [id]: value }) as Record<string, string> });
+    const clearFin = () => patch({ fin: {} });
+    const [finData, setFinData] = useState<FinData | null>(() => readFinCache());
+    const [finCat, setFinCat] = useState('all');
+    useEffect(() => {
+        let alive = true;
+        if (typeof fetch !== 'function') return () => { alive = false; };
+        fetch('./finishing.json', { cache: 'no-cache' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => {
+                if (!alive) return;
+                const norm = normFinData(j);
+                if (!norm) return;
+                setFinData(norm);
+                try {
+                    localStorage.setItem(FIN_KEY, JSON.stringify(norm));
+                } catch (e) {
+                    /* النسخة المحفوظة اختيارية */
+                }
+            })
+            .catch(() => {
+                /* من غير نت: بنكمل بالنسخة اللي في الجهاز */
+            });
+        return () => {
+            alive = false;
+        };
+    }, []);
     const [supDraft, setSupDraft] = useState<Supplier>(emptySupplier());
     const [supMsg, setSupMsg] = useState('');
     const [supQ, setSupQ] = useState('');
@@ -614,7 +683,7 @@ export function App() {
             setSaveMsg('الكود مش مظبوط. اتأكد إنك نسخته كله من غير ما ينقص حرف.');
             return;
         }
-        patch({ rooms: st.rooms, s: st.s, p: st.p, sup: st.sup });
+        patch({ rooms: st.rooms, s: st.s, p: st.p, sup: st.sup, fin: st.fin });
         setPaste('');
         setCode('');
         setSaveMsg('تم الاسترجاع، الأوض والأسعار والموردين رجعوا زي ما كانوا.');
@@ -1499,6 +1568,125 @@ export function App() {
         </div>
     );
 
+    /* ---------- تشطيب ---------- */
+    const finTrades = finData ? finData.trades : [];
+    const finRows = finTrades.reduce((acc: { trade: FinTrade; item: FinItem; qty: number; sum: number }[], tr) => {
+        tr.items.forEach((it) => {
+            const q = num(fin[it.id]);
+            acc.push({ trade: tr, item: it, qty: q, sum: q * it.price });
+        });
+        return acc;
+    }, []);
+    const finChosen = finRows.filter((r) => r.qty > 0);
+    const finTotal = finChosen.reduce((a, r) => a + r.sum, 0);
+    const finItemCount = finRows.length;
+    const finTradeShown = finTrades.filter((tr) => finCat === 'all' || finCat === tr.key);
+    const finPanel = (
+        <div className="tk-panel">
+            <div className="tk-scr-head">
+                <div className="tk-scr-titles">
+                    <b>تشطيب</b>
+                    <span>بنود وأسعار تشطيب الشقة · {finItemCount} بند</span>
+                </div>
+                {finData && finData.priceLabel ? <span className="tk-fin-date">{finData.priceLabel}</span> : null}
+            </div>
+
+            {finData ? (
+                <>
+                    <div className="tk-fin-bar">
+                        <div className="tk-fin-stat">
+                            <span>بنود مختارة</span>
+                            <b>{finChosen.length}</b>
+                        </div>
+                        <div className="tk-fin-stat tk-fin-total">
+                            <span>الإجمالي</span>
+                            <b>{money(finTotal)} ج.م</b>
+                        </div>
+                        {finChosen.length > 0 ? (
+                            <button type="button" className="tk-fin-clear" onClick={clearFin}>امسح</button>
+                        ) : null}
+                    </div>
+
+                    <div className="tk-chips" role="group" aria-label="أقسام التشطيب">
+                        <button
+                            type="button"
+                            className={'tk-chip' + (finCat === 'all' ? ' is-on' : '')}
+                            aria-pressed={finCat === 'all'}
+                            onClick={() => setFinCat('all')}
+                        >
+                            الكل<span className="tk-chip-n">{finItemCount}</span>
+                        </button>
+                        {finTrades.map((tr) => (
+                            <button
+                                key={tr.key}
+                                type="button"
+                                className={'tk-chip' + (finCat === tr.key ? ' is-on' : '')}
+                                aria-pressed={finCat === tr.key}
+                                onClick={() => setFinCat(tr.key)}
+                            >
+                                {tr.name}
+                            </button>
+                        ))}
+                    </div>
+
+                    {finTradeShown.map((tr) => (
+                        <div className="tk-sup-group" key={tr.key}>
+                            <div className="tk-sup-group-h">
+                                <b>{tr.name}</b>
+                                <span>{tr.items.length} {plural(tr.items.length, 'بند', 'بنود')}</span>
+                            </div>
+                            {tr.items.map((it) => {
+                                const q = num(fin[it.id]);
+                                return (
+                                    <div className={'tk-fin-row' + (q > 0 ? ' is-on' : '')} key={it.id}>
+                                        <div className="tk-fin-main">
+                                            <b>{it.name}</b>
+                                            {it.basis ? <span>{it.basis}</span> : null}
+                                            {it.waste > 0 ? <em>+{it.waste}% هالك على الخامات</em> : null}
+                                        </div>
+                                        <div className="tk-fin-price">
+                                            <b>{money(it.price)}</b>
+                                            <i>ج.م / {it.unit}</i>
+                                        </div>
+                                        <div className="tk-fin-qty">
+                                            <input
+                                                dir="ltr"
+                                                inputMode="decimal"
+                                                value={fin[it.id] || ''}
+                                                placeholder="0"
+                                                aria-label={'كمية ' + it.name + ' (' + it.unit + ')'}
+                                                onChange={(e) => setFin(it.id, e.target.value)}
+                                            />
+                                            <span>{it.unit}</span>
+                                        </div>
+                                        <div className="tk-fin-sum">{q > 0 ? money(q * it.price) : '—'}</div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ))}
+
+                    <div className="tk-info-box">
+                        الأسعار دي من صفحة «شطبلي» بتاريخ {finData.priceLabel || '١٢ ديسمبر ٢٠٢٦'}، وبتتحدّث من ملف في الريبو من غير كود.
+                        الإجمالي هنا = الكمية اللي انت كتبتها × سعر الوحدة، من غير هالك — لو عايز تحسب هالك، زود الكمية نفسها.
+                    </div>
+
+                    {finData.excluded.length > 0 ? (
+                        <details className="tk-fin-more">
+                            <summary>بنود مش داخلة في المقايسة ({finData.excluded.length})</summary>
+                            <p>{finData.excluded.join(' · ')}</p>
+                        </details>
+                    ) : null}
+                </>
+            ) : (
+                <div className="tk-empty">
+                    <b>ملف أسعار التشطيب مش متحمّل</b>
+                    <span>افتح الصفحة وانت على النت مرة واحدة، وبعدها الأسعار بتتحفظ على جهازك وتشتغل من غير نت.</span>
+                </div>
+            )}
+        </div>
+    );
+
     /* ---------- الرئيسية ---------- */
     const homePanel = (
         <div className="tk-panel">
@@ -1523,6 +1711,11 @@ export function App() {
                     <b>الموردين</b>
                     <span>موردينك وأسعارهم</span>
                     <em>{supRows.length === 0 ? 'لسه مفيش موردين' : supRows.length + ' ' + plural(supRows.length, 'مورد', 'موردين')}</em>
+                </a>
+                <a className="tk-tile" href="#/finishing">
+                    <b>تشطيب</b>
+                    <span>بنود تشطيب الشقة وأسعارها</span>
+                    <em>{finItemCount} بند · {finData && finData.priceLabel ? finData.priceLabel : 'أسعار ١٢ ديسمبر'}</em>
                 </a>
                 <a className="tk-tile is-soon" href="#/sanayeya">
                     <b>الصنايعية<i>قريبًا</i></b>
@@ -1585,6 +1778,7 @@ export function App() {
                 <a href="#/rooms" className={'tk-sec' + (isSheet ? ' is-on' : '')} aria-current={isSheet ? 'page' : undefined}>الشيت</a>
                 <a href="#/makayasa" className={'tk-sec' + (path === '/makayasa' ? ' is-on' : '')} aria-current={path === '/makayasa' ? 'page' : undefined}>المقايسة</a>
                 <a href="#/suppliers" className={'tk-sec' + (isSupRoute ? ' is-on' : '')} aria-current={isSupRoute ? 'page' : undefined}>الموردين</a>
+                <a href="#/finishing" className={'tk-sec' + (path === '/finishing' ? ' is-on' : '')} aria-current={path === '/finishing' ? 'page' : undefined}>تشطيب</a>
                 <a href="#/sanayeya" className={'tk-sec' + (path === '/sanayeya' ? ' is-on' : '')} aria-current={path === '/sanayeya' ? 'page' : undefined}>الصنايعية</a>
             </nav>
             {isSupRoute ? null : (
@@ -1611,6 +1805,7 @@ export function App() {
                     <Route path="/settings" element={settingsPanel} />
                     <Route path="/sheet" element={sheetPanel} />
                     <Route path="/makayasa" element={makayasaPanel} />
+                    <Route path="/finishing" element={finPanel} />
                     <Route path="/sanayeya" element={sanayeyaPanel} />
                     <Route path="/suppliers" element={supListPanel} />
                 </Routes>
