@@ -1,9 +1,9 @@
-const CACHE = 'hasr-20261217224154';
+const CACHE = 'hasr-20261217224556';
 const ASSETS = [
     './',
     './index.html',
-    './app.js?v=20261217224154',
-    './app.css?v=20261217224154',
+    './app.js?v=20261217224556',
+    './app.css?v=20261217224556',
     './manifest.json',
     './manifest.webmanifest',
     './icons/icon-192.png',
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     /* catalog.json: network first so a new list reaches people, cache as the offline copy */
-    if (new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/catalog.json') || new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/finishing.json')) {
+    if (new URL(request.url).pathname.replace(/\?.*$/, '').endsWith('/catalog.json')) {
         event.respondWith(
             (async () => {
                 const cache = await caches.open(CACHE);
